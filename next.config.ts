@@ -1,9 +1,14 @@
 import type { NextConfig } from "next";
 
+// Static export: the whole app is prebuilt HTML + JS, progress lives in the browser.
+// Cache Components / Partial Prefetching are not supported with `output: "export"`.
+const basePath = process.env.NEXT_PUBLIC_BASE_PATH || undefined;
+
 const nextConfig: NextConfig = {
-  /* config options here */
-  cacheComponents: true,
-  partialPrefetching: true,
+  output: "export",
+  trailingSlash: true,
+  basePath,
+  images: { unoptimized: true },
   turbopack: {
     rules: {
       "*.css": {
