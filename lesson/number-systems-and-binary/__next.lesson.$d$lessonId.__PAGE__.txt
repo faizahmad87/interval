@@ -1,0 +1,131 @@
+2:"$Sreact.fragment"
+3:"/interval/_next/static/chunks/0mldxys0qykzt.js"
+4:"/interval/_next/static/chunks/2dwtzskjcm7ts.js"
+5:I[39756,["$3","$4"],"default"]
+6:I[37457,["$3","$4"],"default"]
+d:"/interval/_next/static/chunks/2l-lq_3vfuv0m.js"
+e:"/interval/_next/static/chunks/0k2j9oqjeowls.js"
+f:I[81493,["$3","$4","$d","$e"],"LessonReader"]
+17:"ViewportBoundary"
+18:I[97367,["$3","$4"],"$17"]
+19:"MetadataBoundary"
+1a:I[97367,["$3","$4"],"$19"]
+1b:"$Sreact.suspense"
+1c:I[27201,["$3","$4"],"IconMark"]
+8:X
+8:C
+9:X
+10:T1cfa,<h3>Positional notation</h3>
+<p>A number in base <em>b</em> is a sum of digits times powers of <em>b</em>. In binary each position is a power of two:</p>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span>1011 0110 (binary)</span></span>
+<span class="line"><span>= 128 + 32 + 16 + 4 + 2 = 182</span></span>
+<span class="line"><span>= 0xB6   (1011 = B, 0110 = 6)</span></span></code></pre>
+<p>Because 16 = 2⁴, each hex digit maps to one 4-bit group (a <em>nibble</em>). Converting between binary and hex is just regrouping; converting to decimal requires arithmetic. That is why memory addresses, hashes and byte dumps are shown in hex.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Width</th>
+<th>Unsigned range</th>
+<th>Signed (two's complement) range</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>8-bit</td>
+<td>0 to 255</td>
+<td>−128 to 127</td>
+</tr>
+<tr>
+<td>16-bit</td>
+<td>0 to 65,535</td>
+<td>−32,768 to 32,767</td>
+</tr>
+<tr>
+<td>32-bit</td>
+<td>0 to ~4.29 billion</td>
+<td>~−2.15 billion to ~2.15 billion</td>
+</tr>
+<tr>
+<td>64-bit</td>
+<td>0 to ~1.8 × 10¹⁹</td>
+<td>~±9.2 × 10¹⁸</td>
+</tr>
+</tbody>
+</table></div>
+<h3>Two's complement</h3>
+<p>In an <em>n</em>-bit two's complement number, the top bit has weight <strong>−2ⁿ⁻¹</strong> instead of +2ⁿ⁻¹. For 8 bits: <code>1000 0000</code> is −128, and <code>1111 1111</code> is −128 + 127 = −1.</p>
+<p>To negate a value: invert all bits and add 1.</p>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span> 5 = 0000 0101</span></span>
+<span class="line"><span>~5 = 1111 1010</span></span>
+<span class="line"><span>+1 = 1111 1011  = -5</span></span></code></pre>
+<p>The payoff is that addition and subtraction work identically for signed and unsigned values — the hardware uses one adder and the type only changes how you interpret the result and how comparisons and overflow are detected. A side effect: the range is asymmetric. There is one more negative value than positive, so <code>-INT_MIN</code> does not fit.</p>
+<h3>Overflow</h3>
+<p>When a result does not fit in the width, the high bits are lost. What the <em>language</em> does about that varies:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Language / type</th>
+<th>On overflow</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C/C++ <code>unsigned</code></td>
+<td>Wraps modulo 2ⁿ (defined behaviour)</td>
+</tr>
+<tr>
+<td>C/C++ signed <code>int</code></td>
+<td><strong>Undefined behaviour</strong> — the compiler may assume it never happens</td>
+</tr>
+<tr>
+<td>Java / Go integers, C# (default, <code>unchecked</code>)</td>
+<td>Wraps silently in two's complement</td>
+</tr>
+<tr>
+<td>Rust</td>
+<td>Panics in debug builds, wraps in release by default; <code>checked_add</code> etc. are explicit</td>
+</tr>
+<tr>
+<td>Python <code>int</code></td>
+<td>Arbitrary precision — never overflows</td>
+</tr>
+<tr>
+<td>JavaScript <code>number</code></td>
+<td>A 64-bit float: integers are exact only up to 2⁵³ − 1 (<code>Number.MAX_SAFE_INTEGER</code>); bitwise ops truncate to 32 bits</td>
+</tr>
+</tbody>
+</table></div>
+<h3>Bit flags</h3>
+<p>A single integer can hold many booleans, one per bit. Set with <code>|</code>, clear with <code>&#x26; ~</code>, test with <code>&#x26;</code>, toggle with <code>^</code>:</p>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">const</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> READ</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 1</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> &#x3C;&#x3C;</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 0</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;   </span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">// 0b001</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">const</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> WRITE</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 1</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> &#x3C;&#x3C;</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 1</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;  </span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">// 0b010</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">const</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> ADMIN</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 1</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> &#x3C;&#x3C;</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 2</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;  </span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">// 0b100</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">let</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> perms </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> READ</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> |</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> WRITE</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;          </span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">// 0b011</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">const</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> canWrite</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> (perms </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">&#x26;</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> WRITE</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">) </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">!==</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 0</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">perms </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">&#x26;=</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> ~</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">WRITE</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;                   </span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">// clear: 0b001</span></span></code></pre>
+<p>Unix file modes are exactly this: <code>644</code> is octal for <code>110 100 100</code> — read/write for the owner, read for group and others.</p>11:T5e0,<p>Because the C standard says signed overflow is undefined, an optimizing compiler may assume <code>x + 1 > x</code> is always true for a signed <code>int</code> and delete a check written as:</p>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">if</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> (x </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">+</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 1</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> &#x3C;</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> x) {</span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"> /* overflow! */</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> }</span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">   // may be optimized away</span></span></code></pre>
+<p>Correct approaches: check <em>before</em> the operation (<code>if (x > INT_MAX - 1)</code>), use compiler builtins such as <code>__builtin_add_overflow</code>, or compile with <code>-fwrapv</code> (which makes signed overflow wrap, as the Linux kernel does). Unsigned overflow is well-defined and wraps, which is why many size calculations use <code>size_t</code> — but wrapping is still a bug if you then allocate a buffer that is too small.</p>12:Tbe0,<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">int</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> count </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> Integer.MAX_VALUE;   </span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">// 2147483647 = 0x7FFFFFFF</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">count</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">++</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">System.out.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">println</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(count);       </span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">// -2147483648 = 0x80000000</span></span></code></pre>
+<p>Bitwise, <code>0x7FFFFFFF + 1</code> is <code>0x80000000</code>: only the top bit set. In two's complement that bit is worth −2³¹, so the value is −2,147,483,648.</p>
+<p>The same trap in JavaScript, where numbers are doubles but bitwise operators convert to 32-bit signed integers:</p>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">2</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> **</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 31</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> |</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 0</span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">          // -2147483648</span></span>
+<span class="line"><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">2</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> **</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 53</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> +</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 1</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> ===</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 2</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> **</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 53</span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">   // true — precision lost above MAX_SAFE_INTEGER</span></span></code></pre>
+<p>This is why APIs that return 64-bit IDs (Twitter/X snowflake IDs are a well-known example) also return them as strings: a JavaScript client parsing them as numbers would silently corrupt the low digits.</p>c:[["children",{"s":"__PAGE__","h":160,"d":{"r":["$","$2","c",{"children":[["$","$Lf",null,{"lesson":{"meta":{"id":"number-systems-and-binary","title":"Number systems and binary","summary":"Binary, hex and two's complement: how integers are really stored, and why that explains bit flags and overflow bugs.","minutes":5,"level":"foundation","trackId":"cs-fundamentals","trackTitle":"Computer Science Fundamentals","moduleId":"csf-hardware","moduleTitle":"Data and hardware","order":0,"concepts":[{"id":"binary-hex-representation","name":"Binary and hexadecimal"},{"id":"twos-complement","name":"Two's complement"},{"id":"fixed-width-integer-overflow","name":"Integer overflow"},{"id":"bitmask-flags","name":"Bit flags and masks"}],"questionCount":4},"concepts":[{"id":"binary-hex-representation","name":"Binary and hexadecimal","summary":"Each hex digit encodes exactly four bits, which makes hex a compact way to read binary."},{"id":"twos-complement","name":"Two's complement","summary":"Signed integers are stored so that the top bit has negative weight, letting the same adder handle signed and unsigned values."},{"id":"fixed-width-integer-overflow","name":"Integer overflow","summary":"Fixed-width arithmetic wraps or traps when a result does not fit, depending on the language and type."},{"id":"bitmask-flags","name":"Bit flags and masks","summary":"Packing booleans into the bits of one integer and testing them with `&`, `|` and `^`."}],"html":{"intro":"<p>Computers store every integer as a fixed number of <strong>bits</strong> — 8, 16, 32 or 64. A bit pattern has no meaning by itself: <code>11111111</code> is 255 if you read it as an unsigned byte and −1 if you read it as a signed one. The type decides the interpretation.</p>\n<p><strong>Hexadecimal</strong> is just a shorthand for binary: one hex digit is exactly four bits, so <code>0xFF</code> is <code>1111 1111</code> and a 64-bit value fits in 16 hex digits. Signed integers use <strong>two's complement</strong>, which is why <code>INT32_MAX + 1</code> turns into a large negative number in many languages instead of a bigger positive one.</p>","why":"<p>Bit-level reasoning shows up in ordinary work: permission masks (<code>chmod 644</code>), feature flags packed into an integer column, protocol headers, hashing, UUIDs and colour codes are all binary or hex. More importantly, <strong>integer overflow</strong> is a real class of production bug — counters that go negative, IDs that stop fitting in an <code>INT</code> column, length checks that wrap and become security holes. Knowing exactly how fixed-width integers behave lets you spot these before they ship.</p>","explanation":"$10","deepDives":[{"title":"Why C signed overflow is undefined, and why it matters","html":"$11"},{"title":"Endianness","html":"<p>Multi-byte integers can be stored with the least significant byte first (<strong>little-endian</strong>: x86-64, and ARM as normally configured) or the most significant byte first (<strong>big-endian</strong>, also called <em>network byte order</em>, used in most internet protocol headers).</p>\n<pre class=\"shiki shiki-themes github-light github-dark\" style=\"--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e\" tabindex=\"0\"><code><span class=\"line\"><span>0x12345678 in memory</span></span>\n<span class=\"line\"><span>little-endian: 78 56 34 12</span></span>\n<span class=\"line\"><span>big-endian:    12 34 56 78</span></span></code></pre>\n<p>You only notice endianness when you serialize raw bytes — writing binary file formats, parsing packets, or reading a hex dump. Use explicit conversions (<code>htonl</code>, <code>DataView</code> with an endianness flag, Go's <code>binary.BigEndian</code>) rather than casting memory.</p>"}],"example":{"title":"Watching a 32-bit counter wrap","html":"$12"},"scenario":{"title":"The primary key that ran out","html":"<p>A service stored events in a MySQL table with <code>id INT AUTO_INCREMENT</code> (signed 32-bit, max 2,147,483,647). After a few years of growth — with peaks of a few thousand inserts per second — the sequence reached the limit. Inserts started failing with a duplicate-key error on the max value and the ingest pipeline stopped.</p>\n<p><strong>What happened:</strong> the column type, not the disk, was the capacity limit. Nobody had done the arithmetic: ~2.1 billion IDs at a sustained 2,000 rows/s is only about 12 days, and traffic growth had been steadily shrinking the remaining runway.</p>\n<p><strong>The fix:</strong> an online schema migration to <code>BIGINT</code> (using a tool such as gh-ost or pt-online-schema-change to avoid a long table lock), plus widening every foreign key and every application type that held the ID. New tables now default to 64-bit keys, and there is an alert when any sequence passes 70% of its type's maximum.</p>"}},"misconceptions":[{"myth":"Integer overflow throws an error in most languages.","reality":"Java, Go and C# (by default) wrap silently, C signed overflow is undefined behaviour, and Rust only panics in debug builds. Python is the notable exception because its `int` is arbitrary precision."},{"myth":"Hexadecimal is a different kind of data from binary.","reality":"Hex is only a notation: each hex digit is exactly four bits. `0xFF` and `0b11111111` are the same byte."},{"myth":"JavaScript numbers can represent any 64-bit integer.","reality":"They are IEEE 754 doubles, exact only up to `2^53 - 1`. Use `BigInt` or strings for 64-bit IDs."}],"questions":[{"id":"number-systems-and-binary-q1","type":"mcq","conceptId":"twos-complement","prompt":"What does the 8-bit pattern `1111 1110` represent as a signed two's complement integer?","options":[{"text":"254","explanation":"That is its value as an *unsigned* byte. As signed, the top bit has weight −128."},{"text":"−126","explanation":"This reads it as sign-and-magnitude (sign bit plus 126), which is not how two's complement works."},{"text":"−2","explanation":"Correct. −128 + 64 + 32 + 16 + 8 + 4 + 2 = −2. Equivalently, inverting gives `0000 0001`, plus 1 is 2."},{"text":"−1","explanation":"−1 is all ones: `1111 1111`. This pattern is one less than that."}],"answer":2},{"id":"number-systems-and-binary-q2","type":"truefalse","conceptId":"fixed-width-integer-overflow","prompt":"In Java, `Integer.MAX_VALUE + 1` throws an `ArithmeticException`.","answer":false,"explanation":"False. Java `int` arithmetic wraps silently to `Integer.MIN_VALUE`. Use `Math.addExact` if you want an exception on overflow."},{"id":"number-systems-and-binary-q3","type":"scenario","conceptId":"bitmask-flags","prompt":"A `flags` column packs user settings into bits. Bit 3 means *email opt-in*. Which expression correctly turns opt-in off without touching other bits?","options":[{"text":"`flags = flags ^ (1 << 3)`","explanation":"XOR *toggles* the bit, so it would turn opt-in back on for users who already had it off."},{"text":"`flags = flags & ~(1 << 3)`","explanation":"Correct. `~(1 << 3)` is all ones except bit 3; AND-ing clears that bit and leaves the rest unchanged."},{"text":"`flags = flags | ~(1 << 3)`","explanation":"OR with a mask that is almost all ones sets nearly every other bit, corrupting the other settings."},{"text":"`flags = flags - (1 << 3)`","explanation":"Subtraction only works if the bit is already set; otherwise it borrows from higher bits and corrupts them."}],"answer":1},{"id":"number-systems-and-binary-q4","type":"short","conceptId":"binary-hex-representation","prompt":"Why do debuggers, hash outputs and memory addresses use hexadecimal rather than decimal?","reference":"Each hex digit corresponds to exactly four bits, so a byte is always two hex digits and bit patterns can be read directly. Decimal has no such alignment, so you cannot see the underlying bits without arithmetic. Hex is also much shorter than raw binary.","keyPoints":["One hex digit = 4 bits","A byte is always two hex digits","Bit patterns readable at a glance; decimal is not aligned to bits"]}],"takeaways":["A bit pattern has no meaning without a type: the same byte can be 255 or −1.","Hex is shorthand for binary: one hex digit is exactly four bits.","Two's complement gives the top bit negative weight, so signed ranges are asymmetric and `MAX + 1` becomes `MIN`.","Overflow behaviour is language-specific: wrap, undefined behaviour, panic, or arbitrary precision — know which you have.","Size integer columns and IDs for growth; 64-bit keys are cheap insurance."],"prev":null,"next":{"id":"memory-hierarchy","title":"The memory hierarchy","summary":"Registers, caches, RAM and SSD differ in latency by factors of a hundred or more — and cache lines and locality decide which one your code actually pays for.","minutes":5,"level":"foundation","trackId":"cs-fundamentals","trackTitle":"Computer Science Fundamentals","moduleId":"csf-hardware","moduleTitle":"Data and hardware","order":1,"concepts":[{"id":"memory-hierarchy-latencies","name":"Memory hierarchy latencies"},{"id":"cpu-cache-line","name":"Cache line"},{"id":"locality-of-reference","name":"Locality of reference"}],"questionCount":4}}}],["$L13","$L14"],"$L15"]}],"p":"$@16","v":null,"s":"$9"}}]]
+a:[["children",{"s":{"n":"lessonId","t":"d","k":"number-systems-and-binary","s":[]},"h":131168,"d":{"r":["$","$2","c",{"children":[null,["$","$L5",null,{"parallelRouterKey":"children","template":["$","$L6",null,{}]}]]}],"p":"$@b","v":"$8","s":"$9"},"c":"$Qc"}]]
+1:[["children",{"s":"lesson","h":262208,"d":{"r":["$","$2","c",{"children":[null,["$","$L5",null,{"parallelRouterKey":"children","template":["$","$L6",null,{}]}]]}],"p":"$@7","v":"$8","s":"$9"},"c":"$Qa"}]]
+0:{"t":{"t":{"s":"","h":262160,"c":"$Q1"},"h":{"r":["$","$2","h",{"children":[null,["$","$L18",null,{"children":[["$","meta","0",{"charSet":"utf-8"}],["$","meta","1",{"name":"viewport","content":"width=device-width, initial-scale=1, viewport-fit=cover"}],["$","meta","2",{"name":"theme-color","content":"#fafaf9"}]]}],["$","$L1a",null,{"children":[["$","div",null,{"hidden":true,"children":["$","$1b",null,{"name":"Next.Metadata","children":[["$","title","0",{"children":"Number systems and binary · Interval"}],["$","meta","1",{"name":"description","content":"Binary, hex and two's complement: how integers are really stored, and why that explains bit flags and overflow bugs."}],["$","meta","2",{"name":"application-name","content":"Interval"}],["$","link","3",{"rel":"manifest","href":"/interval/manifest.webmanifest"}],["$","meta","4",{"name":"mobile-web-app-capable","content":"yes"}],["$","meta","5",{"name":"apple-mobile-web-app-title","content":"Interval"}],["$","meta","6",{"name":"apple-mobile-web-app-status-bar-style","content":"default"}],["$","link","7",{"rel":"icon","href":"/interval/icons/icon.svg","type":"image/svg+xml"}],["$","link","8",{"rel":"apple-touch-icon","href":"/interval/icons/apple-touch-icon.png"}],["$","$L1c","9",{}]]}]}],null]}],["$","meta",null,{"name":"next-size-adjust","content":""}]]}],"p":"$@1d","v":null,"s":"$9"}},"u":"$@1e","b":"a2mI1l0v3YWsVSEoQni3t"}
+1f:I[97367,["$3","$4"],"OutletBoundary"]
+13:["$","script","script-0",{"src":"/interval/_next/static/chunks/2l-lq_3vfuv0m.js","async":true}]
+14:["$","script","script-1",{"src":"/interval/_next/static/chunks/0k2j9oqjeowls.js","async":true}]
+15:["$","$L1f",null,{"children":["$","$1b",null,{"name":"Next.MetadataOutlet","children":"$@20"}]}]
+1e:true
+9:300
+20:null
+9:C
+b:"$undefined"
+7:"$undefined"
+1d:"$undefined"
+16:"$undefined"

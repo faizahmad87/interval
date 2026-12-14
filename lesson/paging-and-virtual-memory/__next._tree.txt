@@ -1,0 +1,8 @@
+:HL["/interval/_next/static/chunks/1xf3a5hwc21sz.css","style"]
+:HL["/interval/_next/static/media/53897e768d329f66-s.p.3t6q91iet4nsy.woff2","font",{"crossOrigin":"","type":"font/woff2"}]
+:HL["/interval/_next/static/media/5f7025a340c0f0da-s.p.27fa3ydrbgk29.woff2","font",{"crossOrigin":"","type":"font/woff2"}]
+:HL["/interval/_next/static/media/7c42b85337e0c4bb-s.p.012bmydply3go.woff2","font",{"crossOrigin":"","type":"font/woff2"}]
+3:[["children",{"s":"__PAGE__","h":160}]]
+2:[["children",{"s":{"n":"lessonId","t":"d","k":"paging-and-virtual-memory","s":[]},"h":131168,"c":"$Q3"}]]
+1:[["children",{"s":"lesson","h":262208,"c":"$Q2"}]]
+0:{"b":"a2mI1l0v3YWsVSEoQni3t","t":{"t":{"s":"","h":262160,"c":"$Q1"}}}

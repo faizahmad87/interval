@@ -1,0 +1,184 @@
+2:"$Sreact.fragment"
+3:"/interval/_next/static/chunks/0mldxys0qykzt.js"
+4:"/interval/_next/static/chunks/2dwtzskjcm7ts.js"
+5:I[39756,["$3","$4"],"default"]
+6:I[37457,["$3","$4"],"default"]
+d:"/interval/_next/static/chunks/2l-lq_3vfuv0m.js"
+e:"/interval/_next/static/chunks/0k2j9oqjeowls.js"
+f:I[81493,["$3","$4","$d","$e"],"LessonReader"]
+18:"ViewportBoundary"
+19:I[97367,["$3","$4"],"$18"]
+1a:"MetadataBoundary"
+1b:I[97367,["$3","$4"],"$1a"]
+1c:"$Sreact.suspense"
+1d:I[27201,["$3","$4"],"IconMark"]
+8:X
+8:C
+9:X
+10:T1125,<h3>The anomalies</h3>
+<ul>
+<li><strong>Dirty read</strong> — reading another transaction's <em>uncommitted</em> changes. PostgreSQL never allows this.</li>
+<li><strong>Non-repeatable read</strong> — reading the same row twice in one transaction and getting different values because someone committed in between.</li>
+<li><strong>Phantom read</strong> — re-running a query with a <code>WHERE</code> clause and getting a different <em>set</em> of rows because someone inserted or deleted matching rows.</li>
+<li><strong>Lost update</strong> — two read-modify-write cycles interleave and one overwrites the other.</li>
+<li><strong>Write skew</strong> — two transactions read the same data, each updates <em>different</em> rows based on what it read, and the combined result violates an invariant.</li>
+</ul>
+<figure class="mermaid-figure" data-mermaid="sequenceDiagram
+  participant A as Txn A
+  participant DB as accounts.balance
+  participant B as Txn B
+  A->>DB: SELECT balance (100)
+  B->>DB: SELECT balance (100)
+  A->>DB: UPDATE balance = 110, COMMIT
+  B->>DB: UPDATE balance = 120, COMMIT
+  Note over DB: Final 120 — A&#x27;s +10 is lost
+"><pre class="mermaid-source">sequenceDiagram
+  participant A as Txn A
+  participant DB as accounts.balance
+  participant B as Txn B
+  A->>DB: SELECT balance (100)
+  B->>DB: SELECT balance (100)
+  A->>DB: UPDATE balance = 110, COMMIT
+  B->>DB: UPDATE balance = 120, COMMIT
+  Note over DB: Final 120 — A's +10 is lost
+</pre></figure>
+<h3>What PostgreSQL's levels actually do</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Level</th>
+<th>Dirty</th>
+<th>Non-repeatable</th>
+<th>Phantom</th>
+<th>Lost update</th>
+<th>Write skew</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Read Uncommitted</td>
+<td>—</td>
+<td>possible</td>
+<td>possible</td>
+<td>possible</td>
+<td>possible</td>
+</tr>
+<tr>
+<td>Read Committed (default)</td>
+<td>—</td>
+<td>possible</td>
+<td>possible</td>
+<td>possible</td>
+<td>possible</td>
+</tr>
+<tr>
+<td>Repeatable Read</td>
+<td>—</td>
+<td>—</td>
+<td>—</td>
+<td>aborts one txn</td>
+<td><strong>possible</strong></td>
+</tr>
+<tr>
+<td>Serializable</td>
+<td>—</td>
+<td>—</td>
+<td>—</td>
+<td>aborts one txn</td>
+<td>aborts one txn</td>
+</tr>
+</tbody>
+</table></div>
+<p>Notes that matter:</p>
+<ul>
+<li><strong>Read Uncommitted behaves exactly like Read Committed</strong> in PostgreSQL. You can request it; you won't get dirty reads.</li>
+<li><strong>Read Committed</strong> takes a new snapshot for <em>each statement</em>. An <code>UPDATE</code> that finds a row locked by another transaction waits, then re-checks its <code>WHERE</code> clause against the newly committed version and updates that. So <code>UPDATE ... SET balance = balance + 10</code> is safe here; <em>read in one statement, write the computed value in another</em> is not.</li>
+<li><strong>Repeatable Read</strong> takes one snapshot at the transaction's <strong>first query</strong> (not at <code>BEGIN</code>). That also prevents phantoms — stricter than the SQL standard requires. If you try to update a row that a concurrent transaction changed and committed after your snapshot, you get <code>ERROR: could not serialize access due to concurrent update</code> (SQLSTATE <code>40001</code>).</li>
+<li><strong>Serializable</strong> is Repeatable Read plus <strong>Serializable Snapshot Isolation (SSI)</strong>: it tracks read/write dependencies between transactions and aborts one when they form a pattern that could not occur serially. It doesn't take blocking read locks.</li>
+</ul>
+<h3>Choosing a fix</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Problem</th>
+<th>Typical fix</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Counter / balance increment</td>
+<td>Single atomic statement: <code>SET x = x + 1</code></td>
+</tr>
+<tr>
+<td>Read a row, decide, update it</td>
+<td><code>SELECT ... FOR UPDATE</code>, or a <code>version</code> column (optimistic locking)</td>
+</tr>
+<tr>
+<td>Invariant across rows</td>
+<td>A constraint (<code>UNIQUE</code>, <code>EXCLUDE</code>), or Serializable</td>
+</tr>
+<tr>
+<td>Many complex invariants</td>
+<td>Serializable everywhere, with a retry wrapper</td>
+</tr>
+</tbody>
+</table></div>
+<p>Any code running at Repeatable Read or Serializable <strong>must retry on SQLSTATE <code>40001</code></strong> (and <code>40P01</code>, deadlock). Retry the <em>whole</em> transaction, including its reads.</p>11:T469,<p>Isolation level names come from the SQL standard, which defines them loosely in terms of three read phenomena. Engines implement them differently.</p>
+<p>MySQL InnoDB defaults to <strong>Repeatable Read</strong>, but its semantics differ from PostgreSQL's:</p>
+<ul>
+<li>Plain <code>SELECT</code>s read from a snapshot taken at the first read.</li>
+<li><code>UPDATE</code>, <code>DELETE</code> and locking reads (<code>SELECT ... FOR UPDATE</code>) operate on the <strong>latest committed</strong> rows, not the snapshot, and take next-key (gap) locks to block inserts into scanned ranges.</li>
+<li>It does <strong>not</strong> detect lost updates: a read-modify-write that writes back a computed value silently overwrites a concurrent change, where PostgreSQL's Repeatable Read would raise a serialization error.</li>
+</ul>
+<p>So "we run at Repeatable Read" means meaningfully different things on the two databases. When porting code, check concurrency behaviour, not just the level name. Martin Kleppmann's <em>Designing Data-Intensive Applications</em> (chapter 7) and the Hermitage test suite compare engines in detail.</p>12:T22f2,<p>Two <code>psql</code> sessions run a read-then-write against <code>accounts(id=1, balance=100)</code>.</p>
+<p><strong>Read Committed (default):</strong></p>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">-- Session A                                  -- Session B</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">BEGIN</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;                                        </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">BEGIN</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">SELECT</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> balance </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">FROM</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> accounts </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">WHERE</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> id </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 1</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;    </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">SELECT</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> balance </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">FROM</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> accounts </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">WHERE</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> id </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 1</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">-- 100                                        -- 100</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">UPDATE</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> accounts </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">SET</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> balance </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 110</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> WHERE</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> id </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 1</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">                                              UPDATE</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> accounts </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">SET</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> balance </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 120</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> WHERE</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> id </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 1</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">                                              -- blocks, waiting for A's row lock</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">COMMIT</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">                                              -- UPDATE 1  (proceeds)</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">                                              COMMIT</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">-- final balance: 120. A's deposit is lost.</span></span></code></pre>
+<p><strong>Repeatable Read</strong> — same steps, but B's <code>UPDATE</code> fails once A commits:</p>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span>ERROR:  could not serialize access due to concurrent update</span></span></code></pre>
+<p>B must roll back and retry, and on retry it reads 110. Either level is correct if you write <code>SET balance = balance + 20</code> or lock first:</p>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">SELECT</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> balance </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">FROM</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> accounts </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">WHERE</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> id </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 1</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> FOR</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> UPDATE</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;  </span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">-- B now waits here instead</span></span></code></pre>
+<p>A minimal retry wrapper for Serializable / Repeatable Read:</p>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">for</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> attempt </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">in</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> range</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">5</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">):</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">    try</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">:</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">        with</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> conn.transaction():</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">            run_business_logic(conn)</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">        break</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">    except</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> psycopg.errors.SerializationFailure:</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">        time.sleep(</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">0.01</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> *</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 2</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> **</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> attempt)   </span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># back off, then redo reads and writes</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">else</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">:</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">    raise</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> RuntimeError</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"gave up after 5 serialization failures"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">)</span></span></code></pre>13:T1071,<p>A booking service checked for overlaps and then inserted:</p>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">SELECT</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> count</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">*</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">) </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">FROM</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> bookings</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> WHERE</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> room_id </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 7</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> AND</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> during &#x26;&#x26; tstzrange(</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">'2026-03-02 10:00'</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">'2026-03-02 11:00'</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">);</span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">-- 0 → INSERT INTO bookings ...</span></span></code></pre>
+<p>It ran at Read Committed, and a few times a week two people booked the same room for the same slot. The team switched to Repeatable Read; it still happened.</p>
+<p><strong>What happened:</strong> this is <strong>write skew</strong> via a phantom. Both transactions read "no overlapping rows" from their snapshots and each inserted a <em>new</em> row. There is no row both of them updated, so Repeatable Read (snapshot isolation) has nothing to detect. <code>FOR UPDATE</code> doesn't help either — there is no existing row to lock.</p>
+<p><strong>The fix:</strong> make the invariant a constraint, which the database enforces regardless of isolation level:</p>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">CREATE</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> EXTENSION </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">IF</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> NOT</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> EXISTS</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> btree_gist;</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">ALTER</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> TABLE</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> bookings </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">ADD</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> CONSTRAINT</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> no_overlap</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">  EXCLUDE </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">USING</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> gist (room_id </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">WITH</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, during </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">WITH</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> &#x26;&#x26;);</span></span></code></pre>
+<p>The second insert now fails with a constraint violation, which the API maps to "slot taken". Running the check-then-insert at <strong>Serializable</strong> with retries would also have been correct.</p>c:[["children",{"s":"__PAGE__","h":160,"d":{"r":["$","$2","c",{"children":[["$","$Lf",null,{"lesson":{"meta":{"id":"isolation-levels","title":"Isolation levels and read phenomena","summary":"The anomalies concurrent transactions can cause, and what PostgreSQL's Read Committed, Repeatable Read and Serializable actually prevent.","minutes":6,"level":"intermediate","trackId":"databases","trackTitle":"Database Internals","moduleId":"db-transactions-concurrency","moduleTitle":"Transactions and concurrency","order":12,"concepts":[{"id":"read-phenomena","name":"Read phenomena"},{"id":"lost-update-anomaly","name":"Lost update"},{"id":"write-skew-anomaly","name":"Write skew"},{"id":"pg-isolation-levels","name":"PostgreSQL isolation levels"}],"questionCount":4},"concepts":[{"id":"read-phenomena","name":"Read phenomena","summary":"Dirty reads, non-repeatable reads and phantoms: ways a transaction can observe other transactions' work."},{"id":"lost-update-anomaly","name":"Lost update","summary":"Two transactions read the same value, both write a value computed from it, and one write silently overwrites the other."},{"id":"write-skew-anomaly","name":"Write skew","summary":"Two transactions read overlapping data, each writes a different row, and together they break an invariant neither broke alone."},{"id":"pg-isolation-levels","name":"PostgreSQL isolation levels","summary":"Read Committed (default, per-statement snapshot), Repeatable Read (snapshot isolation) and Serializable (SSI)."}],"html":{"intro":"<p>When transactions run concurrently, the <strong>isolation level</strong> decides how much of each other's work they can see. Weaker levels allow <strong>anomalies</strong> — a transaction may see data change under it, or two transactions may each make a decision that is valid alone but wrong together.</p>\n<p>PostgreSQL offers three effective levels: <strong>Read Committed</strong> (the default; each statement sees data committed before it started), <strong>Repeatable Read</strong> (the whole transaction sees one snapshot — this is <em>snapshot isolation</em>) and <strong>Serializable</strong> (the result is guaranteed to equal <em>some</em> serial order, at the cost of occasional aborts you must retry).</p>","why":"<p>Isolation bugs don't show up in tests or code review — they appear under concurrency, in production, as double bookings, oversold stock or balances that don't add up. They're also easy to \"fix\" with the wrong tool.</p>\n<p>If you know which anomaly your code is exposed to, you can choose the cheapest correct fix: an atomic <code>UPDATE</code>, a row lock, a constraint, or a stronger isolation level with a retry loop.</p>","explanation":"$10","deepDives":[{"title":"Same names, different behaviour: MySQL InnoDB","html":"$11"}],"example":{"title":"Lost update at Read Committed vs Repeatable Read","html":"$12"},"scenario":{"title":"Double-booked meeting rooms","html":"$13"}},"misconceptions":[{"myth":"Repeatable Read in PostgreSQL makes concurrent transactions behave as if they ran one after another.","reality":"It is snapshot isolation. It prevents lost updates but still allows write skew; only Serializable guarantees a serial-equivalent result."},{"myth":"Setting Read Uncommitted in PostgreSQL lets you see other transactions' uncommitted rows.","reality":"PostgreSQL treats Read Uncommitted as Read Committed. Dirty reads never happen."},{"myth":"Serializable makes concurrency bugs go away with no code changes.","reality":"It converts anomalies into serialization failures (SQLSTATE `40001`). Without a retry loop, those become user-facing errors."},{"myth":"A Repeatable Read transaction's snapshot is taken at `BEGIN`.","reality":"In PostgreSQL it is taken at the first query in the transaction, so slow work between `BEGIN` and the first query shifts the snapshot."}],"questions":[{"id":"isolation-levels-q1","type":"mcq","conceptId":"pg-isolation-levels","prompt":"Which anomaly can still occur under PostgreSQL's Repeatable Read level?","options":[{"text":"Phantom reads","explanation":"PostgreSQL's Repeatable Read uses one snapshot for the whole transaction, so re-running a query returns the same set of rows."},{"text":"Lost updates","explanation":"Repeatable Read detects that a row you're updating was changed after your snapshot and aborts with a serialization error."},{"text":"Write skew","explanation":"Correct. Two transactions can read overlapping data and write different rows; snapshot isolation has no conflict to detect."},{"text":"Dirty reads","explanation":"PostgreSQL never exposes uncommitted data at any isolation level."}],"answer":2},{"id":"isolation-levels-q2","type":"truefalse","conceptId":"lost-update-anomaly","prompt":"At Read Committed in PostgreSQL, two concurrent `UPDATE counters SET n = n + 1 WHERE id = 1` statements can lose an increment.","answer":false,"explanation":"False. The second `UPDATE` waits for the first's row lock, then re-evaluates against the newly committed row, so both increments apply. Lost updates happen when the read and the write are separate statements."},{"id":"isolation-levels-q3","type":"scenario","conceptId":"write-skew-anomaly","prompt":"A rule says at least one doctor must stay on call. Each request runs `SELECT count(*) FROM doctors WHERE on_call` and, if the count is at least 2, sets its own doctor's `on_call = false`. Two doctors go off call at once and none are left. Which change fixes it?","options":[{"text":"Run the transaction at Repeatable Read.","explanation":"Both transactions see two doctors on call in their snapshots and update different rows, so snapshot isolation sees no conflict. Write skew is still possible."},{"text":"Run it at Serializable and retry on serialization failure.","explanation":"Correct. SSI detects the read/write dependency cycle and aborts one transaction; on retry it sees only one doctor on call and refuses."},{"text":"Wrap both statements in an explicit `BEGIN`/`COMMIT` at the default level.","explanation":"Being in one transaction doesn't help at Read Committed: each transaction still reads a count of 2 and updates a different row."},{"text":"Lower it to Read Uncommitted so each sees the other's change.","explanation":"PostgreSQL treats Read Uncommitted as Read Committed; uncommitted changes are never visible."}],"answer":1},{"id":"isolation-levels-q4","type":"short","conceptId":"read-phenomena","prompt":"What is the difference between a non-repeatable read and a phantom read?","reference":"A non-repeatable read is when re-reading the same row returns different values because another transaction updated it and committed. A phantom is when re-running a query with a predicate returns a different set of rows because another transaction inserted or deleted rows that match it.","keyPoints":["Non-repeatable read: same row, changed values","Phantom: same predicate, different set of rows","Both are caused by another transaction committing in between"]}],"takeaways":["PostgreSQL defaults to Read Committed: each statement sees a fresh snapshot, so read-then-write code can lose updates.","Repeatable Read in PostgreSQL is snapshot isolation: no phantoms, lost updates abort, but write skew is still possible.","Serializable (SSI) prevents all of these by aborting transactions — always pair it with a retry on SQLSTATE `40001`.","Prefer atomic `UPDATE`s, `SELECT ... FOR UPDATE` and constraints over raising the isolation level when they fit.","Isolation level names mean different things on different databases; check the engine's actual behaviour."],"prev":{"id":"transactions-and-acid","title":"Transactions and ACID","summary":"What a transaction actually guarantees, how PostgreSQL delivers each letter of ACID, and where those guarantees stop.","minutes":5,"level":"foundation","trackId":"databases","trackTitle":"Database Internals","moduleId":"db-transactions-concurrency","moduleTitle":"Transactions and concurrency","order":11,"concepts":[{"id":"db-transaction-unit","name":"Transaction as a unit of work"},{"id":"acid-properties","name":"ACID properties"},{"id":"wal-durability","name":"Durability via the write-ahead log"},{"id":"transaction-external-side-effects","name":"Side effects outside the transaction"}],"questionCount":4},"next":{"id":"mvcc","title":"MVCC in PostgreSQL","summary":"Why an UPDATE in PostgreSQL writes a new row, how snapshots decide which version you see, and why vacuum and long transactions decide your table's size.","minutes":6,"level":"intermediate","trackId":"databases","trackTitle":"Database Internals","moduleId":"db-transactions-concurrency","moduleTitle":"Transactions and concurrency","order":13,"concepts":[{"id":"mvcc-tuple-versions","name":"Tuple versions"},{"id":"mvcc-snapshot-visibility","name":"Snapshot visibility"},{"id":"pg-vacuum","name":"Vacuum"},{"id":"pg-table-bloat","name":"Table bloat"}],"questionCount":4}}}],["$L14","$L15"],"$L16"]}],"p":"$@17","v":null,"s":"$9"}}]]
+a:[["children",{"s":{"n":"lessonId","t":"d","k":"isolation-levels","s":[]},"h":131168,"d":{"r":["$","$2","c",{"children":[null,["$","$L5",null,{"parallelRouterKey":"children","template":["$","$L6",null,{}]}]]}],"p":"$@b","v":"$8","s":"$9"},"c":"$Qc"}]]
+1:[["children",{"s":"lesson","h":262208,"d":{"r":["$","$2","c",{"children":[null,["$","$L5",null,{"parallelRouterKey":"children","template":["$","$L6",null,{}]}]]}],"p":"$@7","v":"$8","s":"$9"},"c":"$Qa"}]]
+0:{"t":{"t":{"s":"","h":262160,"c":"$Q1"},"h":{"r":["$","$2","h",{"children":[null,["$","$L19",null,{"children":[["$","meta","0",{"charSet":"utf-8"}],["$","meta","1",{"name":"viewport","content":"width=device-width, initial-scale=1, viewport-fit=cover"}],["$","meta","2",{"name":"theme-color","content":"#fafaf9"}]]}],["$","$L1b",null,{"children":[["$","div",null,{"hidden":true,"children":["$","$1c",null,{"name":"Next.Metadata","children":[["$","title","0",{"children":"Isolation levels and read phenomena · Interval"}],["$","meta","1",{"name":"description","content":"The anomalies concurrent transactions can cause, and what PostgreSQL's Read Committed, Repeatable Read and Serializable actually prevent."}],["$","meta","2",{"name":"application-name","content":"Interval"}],["$","link","3",{"rel":"manifest","href":"/interval/manifest.webmanifest"}],["$","meta","4",{"name":"mobile-web-app-capable","content":"yes"}],["$","meta","5",{"name":"apple-mobile-web-app-title","content":"Interval"}],["$","meta","6",{"name":"apple-mobile-web-app-status-bar-style","content":"default"}],["$","link","7",{"rel":"icon","href":"/interval/icons/icon.svg","type":"image/svg+xml"}],["$","link","8",{"rel":"apple-touch-icon","href":"/interval/icons/apple-touch-icon.png"}],["$","$L1d","9",{}]]}]}],null]}],["$","meta",null,{"name":"next-size-adjust","content":""}]]}],"p":"$@1e","v":null,"s":"$9"}},"u":"$@1f","b":"a2mI1l0v3YWsVSEoQni3t"}
+20:I[97367,["$3","$4"],"OutletBoundary"]
+14:["$","script","script-0",{"src":"/interval/_next/static/chunks/2l-lq_3vfuv0m.js","async":true}]
+15:["$","script","script-1",{"src":"/interval/_next/static/chunks/0k2j9oqjeowls.js","async":true}]
+16:["$","$L20",null,{"children":["$","$1c",null,{"name":"Next.MetadataOutlet","children":"$@21"}]}]
+1f:true
+9:300
+21:null
+9:C
+b:"$undefined"
+7:"$undefined"
+1e:"$undefined"
+17:"$undefined"

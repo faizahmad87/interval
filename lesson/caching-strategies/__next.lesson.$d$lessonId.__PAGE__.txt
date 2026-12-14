@@ -1,0 +1,159 @@
+2:"$Sreact.fragment"
+3:"/interval/_next/static/chunks/0mldxys0qykzt.js"
+4:"/interval/_next/static/chunks/2dwtzskjcm7ts.js"
+5:I[39756,["$3","$4"],"default"]
+6:I[37457,["$3","$4"],"default"]
+d:"/interval/_next/static/chunks/2l-lq_3vfuv0m.js"
+e:"/interval/_next/static/chunks/0k2j9oqjeowls.js"
+f:I[81493,["$3","$4","$d","$e"],"LessonReader"]
+17:"ViewportBoundary"
+18:I[97367,["$3","$4"],"$17"]
+19:"MetadataBoundary"
+1a:I[97367,["$3","$4"],"$19"]
+1b:"$Sreact.suspense"
+1c:I[27201,["$3","$4"],"IconMark"]
+8:X
+8:C
+9:X
+10:Te94,<h3>Cache-aside (lazy loading)</h3>
+<p>The most common pattern. The cache knows nothing about the database; the application does the work.</p>
+<figure class="mermaid-figure" data-mermaid="sequenceDiagram
+  participant App
+  participant Cache as Redis cache
+  participant DB
+  App->>Cache: GET user:42
+  Cache-->>App: miss
+  App->>DB: SELECT ... WHERE id = 42
+  DB-->>App: row
+  App->>Cache: SET user:42 (TTL 300s)
+"><pre class="mermaid-source">sequenceDiagram
+  participant App
+  participant Cache as Redis cache
+  participant DB
+  App->>Cache: GET user:42
+  Cache-->>App: miss
+  App->>DB: SELECT ... WHERE id = 42
+  DB-->>App: row
+  App->>Cache: SET user:42 (TTL 300s)
+</pre></figure>
+<p>On writes, the application updates the database and then <strong>deletes</strong> the cache key, so the next read repopulates it. Deleting is preferred over updating: two concurrent writers that each <code>SET</code> the cache can leave it holding the older value.</p>
+<p>Only data that is actually read gets cached, and a cache outage degrades to "slow" rather than "down" — if the database can take the load.</p>
+<h3>Read-through, write-through, write-back</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Pattern</th>
+<th>Write path</th>
+<th>Strength</th>
+<th>Risk</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Cache-aside</td>
+<td>App writes DB, deletes key</td>
+<td>Simple, resilient</td>
+<td>First read after a write is a miss</td>
+</tr>
+<tr>
+<td>Read-through</td>
+<td>Cache library loads from DB on miss</td>
+<td>Loading logic in one place</td>
+<td>Same staleness issues as cache-aside</td>
+</tr>
+<tr>
+<td>Write-through</td>
+<td>Write cache and DB together, ack after both</td>
+<td>Cache always warm and current</td>
+<td>Higher write latency; caches data never read</td>
+</tr>
+<tr>
+<td>Write-back (write-behind)</td>
+<td>Write cache, ack, flush to DB later</td>
+<td>Very fast writes, batching</td>
+<td>Data loss if cache node dies before flush</td>
+</tr>
+<tr>
+<td>Write-around</td>
+<td>Write DB only; cache fills on read</td>
+<td>Avoids caching write-once data</td>
+<td>Recent writes always miss</td>
+</tr>
+</tbody>
+</table></div>
+<p>Write-back is common <em>inside</em> systems (CPU caches, OS page cache, database buffer pools) but risky as an application pattern unless the cache itself is durable.</p>
+<h3>TTLs and invalidation</h3>
+<p>A <strong>TTL</strong> (time-to-live) bounds staleness: even if an invalidation is lost, the entry expires. Choose it from the business tolerance — a product description can be minutes stale; an account balance should not be cached this way at all.</p>
+<p>Explicit invalidation (delete on write) gives freshness; TTL is the safety net. Use both. Add <strong>jitter</strong> (e.g. 300 s ± 10%) so keys written together don't expire together.</p>
+<h3>Cache stampede (thundering herd)</h3>
+<p>When a hot key expires, every in-flight request misses at once and runs the same expensive query. Defences:</p>
+<ul>
+<li><strong>Request coalescing</strong> — one request per key per process recomputes; others wait for its result (Go's <code>singleflight</code>).</li>
+<li><strong>Distributed lock</strong> — <code>SET lock:key 1 NX EX 10</code>; the winner recomputes, losers briefly serve stale data or retry.</li>
+<li><strong>Stale-while-revalidate / early refresh</strong> — serve the old value while one worker refreshes it shortly before expiry.</li>
+</ul>
+<h3>What to cache</h3>
+<p>Good candidates are read often, expensive to compute, and tolerant of some staleness: rendered pages, session data, user profiles, configuration, aggregates. Poor candidates: data that must be exact at read time (balances, inventory at checkout), data read once, and data that changes on nearly every read.</p>11:T433,<p>Even "update DB, then delete key" has a window:</p>
+<ol>
+<li>Reader misses on <code>user:42</code> and reads the <strong>old</strong> row from the database.</li>
+<li>Writer updates the row and deletes <code>user:42</code>.</li>
+<li>Reader, slightly delayed, <code>SET</code>s the old value it read in step 1.</li>
+</ol>
+<p>The cache now holds stale data until the TTL expires. It is rare but real under load, and more likely when reads come from a lagging replica.</p>
+<p>Mitigations, from simplest:</p>
+<ul>
+<li><strong>A modest TTL</strong> caps how long the bug lasts.</li>
+<li><strong>Delayed double delete</strong> — delete again a short time after the write. Cheap, not airtight.</li>
+<li><strong>Versioned values</strong> — store a version or <code>updated_at</code> and refuse to overwrite a newer entry (needs an atomic compare, e.g. a Lua script).</li>
+<li><strong>Leases</strong> — Facebook's memcache paper describes the cache handing out a lease token on a miss; a later delete invalidates the token, so the late <code>SET</code> is rejected.</li>
+</ul>12:T3206,<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">var</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> group </span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">singleflight</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">Group</span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"> // golang.org/x/sync/singleflight</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">func</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> GetProduct</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">ctx</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> context</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">Context</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, </span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">id</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> string</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">) (</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">*</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">Product</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">error</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">) {</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">	key </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">:=</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "product:"</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> +</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> id</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">	if</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> b, err </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">:=</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> rdb.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">Get</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(ctx, key).</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">Bytes</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(); err </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">==</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> nil</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> {</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">		var</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> p </span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">Product</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">		if</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> json.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">Unmarshal</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(b, </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">&#x26;</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">p) </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">==</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> nil</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> {</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">			return</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> &#x26;</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">p, </span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">nil</span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"> // hit</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">		}</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">	}</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">	// Miss: only one goroutine per key in this process queries the DB.</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">	v, err, _ </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">:=</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> group.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">Do</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(key, </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">func</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">() (</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">any</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">error</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">) {</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">		p, err </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">:=</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> db.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">LoadProduct</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(ctx, id)</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">		if</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> err </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">!=</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> nil</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> {</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">			return</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> nil</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, err</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">		}</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">		b, _ </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">:=</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> json.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">Marshal</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(p)</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">		ttl </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">:=</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 5</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">*</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">time.Minute </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">+</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> time.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">Duration</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(rand.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">Int63n</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">int64</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">30</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">*</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">time.Second)))</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">		rdb.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">Set</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(ctx, key, b, ttl) </span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">// best effort</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">		return</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> p, </span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">nil</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">	})</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">	if</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> err </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">!=</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> nil</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> {</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">		return</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> nil</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, err</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">	}</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">	return</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> v.(</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">*</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">Product</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">), </span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">nil</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">}</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">func</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> UpdateProduct</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">ctx</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> context</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">Context</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, </span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">p</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> *</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">Product</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">) </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">error</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> {</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">	if</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> err </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">:=</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> db.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">SaveProduct</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(ctx, p); err </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">!=</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> nil</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> {</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">		return</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> err</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">	}</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">	return</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> rdb.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">Del</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(ctx, </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"product:"</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">+</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">p.ID).</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">Err</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">() </span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">// invalidate after commit</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">}</span></span></code></pre>
+<p><code>singleflight</code> coalesces within one process. With 50 API servers you can still get up to 50 concurrent loads for a key — usually fine; add a distributed lock or early refresh if even that is too many.</p>c:[["children",{"s":"__PAGE__","h":160,"d":{"r":["$","$2","c",{"children":[["$","$Lf",null,{"lesson":{"meta":{"id":"caching-strategies","title":"Caching strategies","summary":"Cache-aside, write-through and write-back, how TTLs and invalidation keep data fresh enough, and how to stop a cache miss from flattening your database.","minutes":6,"level":"intermediate","trackId":"system-design","trackTitle":"System Design","moduleId":"sd-building-blocks","moduleTitle":"Building blocks","order":26,"concepts":[{"id":"sd-cache-aside","name":"Cache-aside"},{"id":"sd-cache-write-policies","name":"Write-through and write-back"},{"id":"sd-cache-invalidation","name":"Cache invalidation and TTLs"},{"id":"sd-cache-stampede","name":"Cache stampede"}],"questionCount":4},"concepts":[{"id":"sd-cache-aside","name":"Cache-aside","summary":"The application reads the cache, falls back to the database on a miss, and populates the cache itself."},{"id":"sd-cache-write-policies","name":"Write-through and write-back","summary":"Write-through updates cache and store together on every write; write-back acknowledges after the cache write and persists later."},{"id":"sd-cache-invalidation","name":"Cache invalidation and TTLs","summary":"Keeping cached data acceptably fresh by expiring it after a time-to-live and deleting or updating entries when the source changes."},{"id":"sd-cache-stampede","name":"Cache stampede","summary":"Many concurrent requests miss the same key at once and all hit the backing store, often right after a hot key expires."}],"html":{"intro":"<p>A <strong>cache</strong> keeps a copy of data somewhere faster than its source — usually an in-memory store such as Redis or Memcached in front of a database. A hit is served in well under a millisecond; a miss falls through to the slower source.</p>\n<p>The design questions are always the same: <strong>who fills the cache</strong> (the application or the cache layer), <strong>what happens on writes</strong> (update the cache, delete from it, or write only to the cache), and <strong>how stale may data get</strong> before it is wrong. Every cache trades some freshness for speed and load reduction; the job is to make that trade deliberately.</p>","why":"<p>Caches are the cheapest way to absorb read load — often the difference between one database and a sharded fleet. They also cause some of the most confusing production bugs: users seeing old prices, data that \"comes back\" after deletion, and outages where a cache restart or one expired hot key sends the full read load to a database sized for 5% of it.</p>","explanation":"$10","deepDives":[{"title":"The cache-aside race that caches stale data","html":"$11"},{"title":"Eviction policies","html":"<p>When memory fills, the cache must evict something. Common policies:</p>\n<ul>\n<li><strong>LRU</strong> (least recently used) — good default for recency-heavy access.</li>\n<li><strong>LFU</strong> (least frequently used) — better when a stable set of keys is consistently popular.</li>\n<li><strong>TTL-only eviction</strong> — evict only keys that have an expiry set.</li>\n</ul>\n<p>In Redis this is <code>maxmemory-policy</code>. The default is <code>noeviction</code>, which makes writes <strong>fail</strong> once <code>maxmemory</code> is reached — usually wrong for a pure cache. <code>allkeys-lru</code> or <code>allkeys-lfu</code> is the typical choice. Monitor the hit ratio and eviction rate: a falling hit ratio with high evictions means the working set no longer fits.</p>"}],"example":{"title":"Cache-aside with TTL jitter and request coalescing (Go)","html":"$12"},"scenario":{"title":"The homepage that took down the database at midnight","html":"<p>An e-commerce site cached its homepage product list — a query taking roughly 800 ms — with a fixed TTL of exactly 24 hours, populated by a nightly job at 00:00.</p>\n<p>Every night at midnight the key expired. Around 2,000 requests/s missed at the same moment, each ran the 800 ms query, database connections were exhausted, and checkout (on the same database) failed for about a minute.</p>\n<p><strong>Fix:</strong></p>\n<ol>\n<li>A background job refreshes the key every 5 minutes, <em>before</em> it expires; the TTL (1 hour) is only a safety net.</li>\n<li>Readers that miss take a short Redis lock (<code>SET ... NX EX 10</code>); losers serve the last good copy kept under a separate, longer-lived key.</li>\n<li>The query was moved to a read replica so a cache failure can't starve checkout.</li>\n</ol>"}},"misconceptions":[{"myth":"On a write, updating the cache is better than deleting the key.","reality":"Concurrent writers can apply cache updates in a different order than the database did, leaving stale data. Deleting and letting the next read repopulate is safer."},{"myth":"A cache is just a performance optimisation; if it fails, things get slower.","reality":"Once the database is sized for the post-cache load, losing the cache can overload it and cause an outage. Plan for cold starts and cache failures."},{"myth":"A short TTL alone solves invalidation.","reality":"A TTL bounds staleness but users still see old data until it expires, and very short TTLs erase most of the benefit. Combine explicit invalidation with a TTL as a safety net."}],"questions":[{"id":"caching-strategies-q1","type":"mcq","conceptId":"sd-cache-write-policies","prompt":"Which write policy risks losing acknowledged writes if a cache node crashes?","options":[{"text":"Write-through","explanation":"Write-through acknowledges only after the backing store is written, so a cache crash loses no data."},{"text":"Cache-aside with delete-on-write","explanation":"The database is written first and is the source of truth; the cache only holds copies."},{"text":"Write-around","explanation":"Writes go straight to the database and bypass the cache entirely."},{"text":"Write-back","explanation":"Correct. The write is acknowledged once it is in the cache and flushed later, so unflushed data is lost if the node dies."}],"answer":3},{"id":"caching-strategies-q2","type":"scenario","conceptId":"sd-cache-stampede","prompt":"A key that serves 5,000 reads/s and takes 2 s to recompute expires, and database CPU spikes to 100%. What is the most effective fix?","options":[{"text":"Increase the TTL from 10 minutes to 1 hour.","explanation":"The stampede just happens less often. Every expiry still sends a burst of concurrent misses to the database."},{"text":"Ensure only one caller recomputes (lock or coalescing) while others get the stale value, ideally refreshing before expiry.","explanation":"Correct. This removes the burst of duplicate expensive queries, which is the cause of the spike."},{"text":"Add more cache nodes.","explanation":"The cache isn't the bottleneck — the misses go to the database regardless of cache capacity."},{"text":"Switch the eviction policy from LRU to LFU.","explanation":"The key was removed by TTL expiry, not eviction, so the eviction policy doesn't matter here."}],"answer":1},{"id":"caching-strategies-q3","type":"truefalse","conceptId":"sd-cache-invalidation","prompt":"Adding random jitter to TTLs helps prevent many keys written at the same time from expiring at the same time.","answer":true,"explanation":"True. Keys written together (after a deploy or a warm-up job) would otherwise all expire together and miss together."},{"id":"caching-strategies-q4","type":"short","conceptId":"sd-cache-aside","prompt":"In cache-aside, explain how a reader can put stale data into the cache even though the writer deletes the key after updating the database.","reference":"A reader misses and reads the old value from the database. Before it writes that value to the cache, a writer updates the database and deletes the key. The reader then sets the old value it read earlier, and it stays until the TTL expires or the next invalidation.","keyPoints":["Reader reads old value before the write commits","Writer's delete happens before the reader's SET","Stale value persists until TTL or next delete","Mitigations: TTL, versioning, leases"]}],"takeaways":["Cache-aside is the default: read cache, fall back to the database, populate on miss, delete on write.","Write-through keeps the cache current at the cost of write latency; write-back is fast but can lose acknowledged writes.","Use explicit invalidation for freshness and a jittered TTL as the safety net.","Protect hot keys from stampedes with request coalescing, locks or refresh-before-expiry.","Size the database for cache failure, or you have built a single point of failure."],"prev":{"id":"requirements-and-estimation","title":"Requirements and back-of-envelope estimation","summary":"Pin down what the system must do and how well, then turn user counts into QPS, storage and bandwidth before drawing a single box.","minutes":6,"level":"foundation","trackId":"system-design","trackTitle":"System Design","moduleId":"sd-foundations","moduleTitle":"Foundations","order":25,"concepts":[{"id":"sd-functional-vs-nonfunctional","name":"Functional vs non-functional requirements"},{"id":"sd-qps-estimation","name":"QPS estimation"},{"id":"sd-storage-bandwidth-estimation","name":"Storage and bandwidth estimation"}],"questionCount":4},"next":{"id":"rate-limiting","title":"Rate limiting","summary":"Token bucket, leaky bucket and window counters, how to enforce a limit across many servers with Redis, and how to tell clients to back off.","minutes":6,"level":"intermediate","trackId":"system-design","trackTitle":"System Design","moduleId":"sd-building-blocks","moduleTitle":"Building blocks","order":27,"concepts":[{"id":"sd-token-bucket","name":"Token bucket"},{"id":"sd-leaky-bucket","name":"Leaky bucket"},{"id":"sd-window-rate-limits","name":"Fixed and sliding windows"},{"id":"sd-distributed-rate-limiting","name":"Distributed rate limiting"}],"questionCount":4}}}],["$L13","$L14"],"$L15"]}],"p":"$@16","v":null,"s":"$9"}}]]
+a:[["children",{"s":{"n":"lessonId","t":"d","k":"caching-strategies","s":[]},"h":131168,"d":{"r":["$","$2","c",{"children":[null,["$","$L5",null,{"parallelRouterKey":"children","template":["$","$L6",null,{}]}]]}],"p":"$@b","v":"$8","s":"$9"},"c":"$Qc"}]]
+1:[["children",{"s":"lesson","h":262208,"d":{"r":["$","$2","c",{"children":[null,["$","$L5",null,{"parallelRouterKey":"children","template":["$","$L6",null,{}]}]]}],"p":"$@7","v":"$8","s":"$9"},"c":"$Qa"}]]
+0:{"t":{"t":{"s":"","h":262160,"c":"$Q1"},"h":{"r":["$","$2","h",{"children":[null,["$","$L18",null,{"children":[["$","meta","0",{"charSet":"utf-8"}],["$","meta","1",{"name":"viewport","content":"width=device-width, initial-scale=1, viewport-fit=cover"}],["$","meta","2",{"name":"theme-color","content":"#fafaf9"}]]}],["$","$L1a",null,{"children":[["$","div",null,{"hidden":true,"children":["$","$1b",null,{"name":"Next.Metadata","children":[["$","title","0",{"children":"Caching strategies · Interval"}],["$","meta","1",{"name":"description","content":"Cache-aside, write-through and write-back, how TTLs and invalidation keep data fresh enough, and how to stop a cache miss from flattening your database."}],["$","meta","2",{"name":"application-name","content":"Interval"}],["$","link","3",{"rel":"manifest","href":"/interval/manifest.webmanifest"}],["$","meta","4",{"name":"mobile-web-app-capable","content":"yes"}],["$","meta","5",{"name":"apple-mobile-web-app-title","content":"Interval"}],["$","meta","6",{"name":"apple-mobile-web-app-status-bar-style","content":"default"}],["$","link","7",{"rel":"icon","href":"/interval/icons/icon.svg","type":"image/svg+xml"}],["$","link","8",{"rel":"apple-touch-icon","href":"/interval/icons/apple-touch-icon.png"}],["$","$L1c","9",{}]]}]}],null]}],["$","meta",null,{"name":"next-size-adjust","content":""}]]}],"p":"$@1d","v":null,"s":"$9"}},"u":"$@1e","b":"a2mI1l0v3YWsVSEoQni3t"}
+1f:I[97367,["$3","$4"],"OutletBoundary"]
+13:["$","script","script-0",{"src":"/interval/_next/static/chunks/2l-lq_3vfuv0m.js","async":true}]
+14:["$","script","script-1",{"src":"/interval/_next/static/chunks/0k2j9oqjeowls.js","async":true}]
+15:["$","$L1f",null,{"children":["$","$1b",null,{"name":"Next.MetadataOutlet","children":"$@20"}]}]
+1e:true
+9:300
+20:null
+9:C
+b:"$undefined"
+7:"$undefined"
+1d:"$undefined"
+16:"$undefined"

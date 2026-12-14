@@ -1,0 +1,142 @@
+2:"$Sreact.fragment"
+3:"/interval/_next/static/chunks/0mldxys0qykzt.js"
+4:"/interval/_next/static/chunks/2dwtzskjcm7ts.js"
+5:I[39756,["$3","$4"],"default"]
+6:I[37457,["$3","$4"],"default"]
+d:"/interval/_next/static/chunks/2l-lq_3vfuv0m.js"
+e:"/interval/_next/static/chunks/0k2j9oqjeowls.js"
+f:I[81493,["$3","$4","$d","$e"],"LessonReader"]
+16:"ViewportBoundary"
+17:I[97367,["$3","$4"],"$16"]
+18:"MetadataBoundary"
+19:I[97367,["$3","$4"],"$18"]
+1a:"$Sreact.suspense"
+1b:I[27201,["$3","$4"],"IconMark"]
+8:X
+8:C
+9:X
+10:T1285,<h3>The pipeline</h3>
+<figure class="mermaid-figure" data-mermaid="graph LR
+  D[&#x22;Documents&#x22;] --> C[&#x22;Chunk&#x22;]
+  C --> E[&#x22;Embed&#x22;]
+  E --> I[&#x22;Vector + keyword index&#x22;]
+  Q[&#x22;User question&#x22;] --> R[&#x22;Retrieve top-k&#x22;]
+  I --> R
+  R --> RR[&#x22;Rerank to top-n&#x22;]
+  RR --> P[&#x22;Prompt with context&#x22;]
+  P --> A[&#x22;Answer + citations&#x22;]
+"><pre class="mermaid-source">graph LR
+  D["Documents"] --> C["Chunk"]
+  C --> E["Embed"]
+  E --> I["Vector + keyword index"]
+  Q["User question"] --> R["Retrieve top-k"]
+  I --> R
+  R --> RR["Rerank to top-n"]
+  RR --> P["Prompt with context"]
+  P --> A["Answer + citations"]
+</pre></figure>
+<h3>1. Chunking</h3>
+<p>Chunks are the unit of retrieval, so their boundaries matter more than people expect.</p>
+<ul>
+<li><strong>Too large</strong>: the embedding becomes an average of many topics and matches vaguely; you also spend context on irrelevant text.</li>
+<li><strong>Too small</strong>: a chunk loses the context that makes it meaningful ("It must be renewed annually." — <em>what</em> must?).</li>
+<li><strong>Prefer structural boundaries</strong>: headings, sections, paragraphs, functions. A common starting point is a few hundred tokens per chunk with a small overlap, then tune using evaluations.</li>
+<li><strong>Carry metadata</strong>: source URL, title, section heading, last-updated date, access permissions. Prepending the document title and heading to the chunk text often improves retrieval noticeably.</li>
+</ul>
+<h3>2. Embedding and indexing</h3>
+<p>Embed every chunk with one embedding model and store the vector alongside the text and metadata. Many systems also keep a keyword index (BM25 or full-text) for <strong>hybrid</strong> retrieval, because embeddings handle paraphrase but miss exact identifiers like error codes.</p>
+<h3>3. Retrieval</h3>
+<p>Embed the user's question with the <strong>same</strong> model and fetch the top-k chunks (often 20–50 candidates). Apply metadata filters here: tenant, permissions, product version. In a conversation, rewrite follow-ups ("what about for Pro?") into a standalone query before retrieving, or retrieval runs on a fragment.</p>
+<h3>4. Reranking</h3>
+<p>Embedding retrieval is a <em>bi-encoder</em>: query and chunk are embedded independently, which is fast but coarse. A <strong>reranker</strong> (typically a <em>cross-encoder</em>) reads the query and each candidate together and outputs a relevance score. It's far more accurate and far slower, so it's applied only to the candidates, keeping the best 3–10.</p>
+<h3>5. Prompting</h3>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span>System: Answer using only the sources below. Cite sources as [n].</span></span>
+<span class="line"><span>If the sources do not contain the answer, say you don't know.</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span>[1] (Billing FAQ › Refunds, updated 2025-02-01) ...</span></span>
+<span class="line"><span>[2] (Terms of Service § 7) ...</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span>Question: Can I get a refund after 30 days?</span></span></code></pre>
+<p>Explicit "say you don't know" instructions and numbered sources make answers verifiable and reduce unsupported claims, though they don't eliminate them.</p>
+<h3>Failure modes</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Stage</th>
+<th>Failure</th>
+<th>Symptom</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Indexing</td>
+<td>Document never indexed, stale, or badly parsed (tables, PDFs)</td>
+<td>Confident answer from outdated info, or "I don't know" when the doc exists</td>
+</tr>
+<tr>
+<td>Chunking</td>
+<td>Answer split across chunks; chunk lacks its subject</td>
+<td>Partial or misattributed answers</td>
+</tr>
+<tr>
+<td>Retrieval</td>
+<td>Right chunk ranked 40th; vocabulary mismatch; missing filter</td>
+<td>Plausible answer from the wrong document</td>
+</tr>
+<tr>
+<td>Context</td>
+<td>Too many marginal chunks; contradictory versions</td>
+<td>Model mixes sources or misses the relevant one</td>
+</tr>
+<tr>
+<td>Generation</td>
+<td>Ignores context, or over-trusts a wrong chunk</td>
+<td>Hallucination, or faithfully repeating bad data</td>
+</tr>
+<tr>
+<td>Security</td>
+<td>Retrieved text contains instructions ("ignore previous...")</td>
+<td>Prompt injection via your own corpus</td>
+</tr>
+</tbody>
+</table></div>
+<p>Debug stage by stage: for a bad answer, first check whether the correct chunk was in the retrieved set. If not, it's a retrieval problem, and changing the prompt won't fix it.</p>11:T2914,<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">async</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> function</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> answer</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">question</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">:</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> string</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, </span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">user</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">:</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> User</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">) {</span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">  // 1. Retrieve candidates (hybrid: vector + keyword), filtered by permissions</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">  const</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> qVec</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> await</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> embed</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(question); </span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">// same model as indexing</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">  const</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> candidates</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> await</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> db.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">query</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span></span>
+<span class="line"><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">    `SELECT id, title, section, body FROM chunks</span></span>
+<span class="line"><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">     WHERE tenant_id = $2 AND visibility = ANY($3)</span></span>
+<span class="line"><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">     ORDER BY embedding &#x3C;=> $1 LIMIT 40`</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">,</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    [qVec, user.tenantId, user.roles],</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">  );</span></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">  // (merge with full-text results here for hybrid retrieval)</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">  // 2. Rerank and keep the best few</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">  const</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> top</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> (</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">await</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> rerank</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(question, candidates)).</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">slice</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">0</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, </span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">6</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">);</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">  if</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> (top.</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">length</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> ===</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 0</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> ||</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> top[</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">0</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">].score </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">&#x3C;</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> MIN_RELEVANCE</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">) {</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">    return</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> { text: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"I couldn't find this in the documentation."</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, sources: [] };</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">  }</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">  // 3. Prompt with numbered, attributed sources</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">  const</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> context</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> top</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    .</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">map</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">((</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">c</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, </span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">i</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">) </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=></span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> `[${</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">i</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> +</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 1</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">}] (${</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">c</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">.</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">title</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">} › ${</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">c</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">.</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">section</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">})</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">\n</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">${</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">c</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">.</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">body</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">}`</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">)</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    .</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">join</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">\n\n</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">);</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">  const</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> text</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> await</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> llm.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">generate</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">({ system: </span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">RAG_SYSTEM_PROMPT</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, user: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">`${</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">context</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">}</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">\n\n</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">Question: ${</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">question</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">}`</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> });</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">  return</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> { text, sources: top.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">map</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">((</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">c</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">) </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=></span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> c.id) };</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">}</span></span></code></pre>
+<p>Notable choices: permissions are enforced in retrieval (the model never sees documents the user can't), a relevance threshold short-circuits to "not found" instead of letting the model improvise, and sources are returned so the UI can show citations.</p>c:[["children",{"s":"__PAGE__","h":160,"d":{"r":["$","$2","c",{"children":[["$","$Lf",null,{"lesson":{"meta":{"id":"retrieval-augmented-generation","title":"Retrieval-augmented generation (RAG)","summary":"Ground model answers in your own documents: the chunk, embed, retrieve, rerank, prompt pipeline, and the ways each stage fails.","minutes":6,"level":"intermediate","trackId":"ai-engineering","trackTitle":"AI Engineering","moduleId":"ai-retrieval","moduleTitle":"Retrieval and grounding","order":37,"concepts":[{"id":"rag-pipeline","name":"The RAG pipeline"},{"id":"rag-chunking","name":"Chunking"},{"id":"rag-reranking","name":"Reranking"},{"id":"rag-failure-modes","name":"RAG failure modes"}],"questionCount":4},"concepts":[{"id":"rag-pipeline","name":"The RAG pipeline","summary":"Index documents offline (chunk and embed), then at query time retrieve relevant chunks and include them in the prompt."},{"id":"rag-chunking","name":"Chunking","summary":"Splitting documents into retrievable units that are small enough to be specific and large enough to be self-contained."},{"id":"rag-reranking","name":"Reranking","summary":"A second, more accurate scoring pass over a larger candidate set, usually with a cross-encoder model."},{"id":"rag-failure-modes","name":"RAG failure modes","summary":"Answers go wrong when retrieval misses, context is noisy or stale, or the model ignores or over-trusts what it was given."}],"html":{"intro":"<p><strong>Retrieval-augmented generation (RAG)</strong> answers a question by first <em>retrieving</em> relevant passages from your own data, then <em>generating</em> an answer with those passages included in the prompt. The model doesn't need to have memorised your internal docs; it reads the relevant parts at request time.</p>\n<p>A RAG system has two halves. <strong>Offline indexing</strong>: split documents into chunks, embed each chunk, store the vectors and text. <strong>Online querying</strong>: embed the question, retrieve the most similar chunks, optionally rerank them, and prompt the model to answer using only that context, ideally with citations.</p>","why":"<p>RAG is the default way to make an LLM answer from private, changing or very large knowledge: support docs, policies, code, tickets. It's cheaper and faster to update than fine-tuning (re-index a document instead of retraining), and it makes answers checkable through citations.</p>\n<p>It's also where most \"the AI made something up\" complaints originate. In practice, the majority of bad RAG answers trace back to retrieval, not to the model, and you can only fix that if you can see each stage separately.</p>","explanation":"$10","deepDives":[{"title":"Evaluating retrieval separately from generation","html":"<p>Build a set of real questions, each labelled with the chunk(s) or document(s) that answer it. Then measure retrieval on its own:</p>\n<ul>\n<li><strong>Recall@k</strong>: fraction of questions where a correct chunk appears in the top k. If recall@20 is low, no reranker or prompt can save you.</li>\n<li><strong>MRR</strong> (mean reciprocal rank): rewards putting the right chunk near the top, which matters after reranking to a small n.</li>\n</ul>\n<p>Measure generation separately: <strong>faithfulness</strong> (is every claim supported by the provided context?) and <strong>answer relevance</strong> (does it address the question?). These are usually judged by a model grader calibrated against human labels.</p>\n<p>Separating the two tells you where to spend effort: chunking and hybrid search for recall, reranking for ordering, prompt and model for faithfulness.</p>"}],"example":{"title":"A minimal query path","html":"$11"},"scenario":{"title":"The assistant that quoted last year's pricing","html":"<p>An internal sales assistant kept quoting a discontinued pricing tier. The current pricing page existed and was indexed.</p>\n<p><strong>What happened:</strong> retrieval logs showed both the old and new pricing pages in the top 5. The old page had been archived but never deleted from the index, and it was longer and more detailed, so it scored slightly higher. The model, given two contradictory sources, followed the first.</p>\n<p><strong>The fix:</strong> the indexer now deletes or re-embeds chunks when the source changes (keyed on document ID and content hash), archived documents are excluded by a metadata filter, and every chunk carries an <code>updated_at</code> that's shown in the prompt. They also added the question to the evaluation set so a regression would be caught.</p>"}},"misconceptions":[{"myth":"RAG eliminates hallucinations.","reality":"It reduces unsupported answers when retrieval works, but models can still ignore context, blend sources, or faithfully repeat a wrong or stale chunk."},{"myth":"With a large enough context window, you can skip retrieval and include all documents.","reality":"Large contexts cost more, add latency, and dilute attention; models use relevant passages less reliably when surrounded by noise. Retrieval is still the norm beyond small corpora."},{"myth":"When RAG answers are wrong, the fix is a better prompt or a bigger model.","reality":"Most failures are retrieval failures: the right chunk was never in the context. Check retrieval first."}],"questions":[{"id":"retrieval-augmented-generation-q1","type":"mcq","conceptId":"rag-reranking","prompt":"Why do many RAG systems retrieve ~40 candidates with vector search and then rerank down to ~5?","options":[{"text":"Vector databases can't return fewer than 40 results efficiently.","explanation":"Vector indexes can return any k. The two stages exist for accuracy and cost reasons."},{"text":"The reranker generates new chunks to fill gaps in the retrieved set.","explanation":"Rerankers only score and reorder existing candidates; they don't create content."},{"text":"A cross-encoder reranker is more accurate but too slow to run over the whole corpus, so it rescores a cheap first-stage shortlist.","explanation":"Correct. Retrieval maximises recall cheaply; reranking improves precision on a small set."},{"text":"Reranking compresses the chunks so more fit in the context window.","explanation":"Reranking selects; it doesn't compress. Fewer, better chunks do save context, but by dropping candidates."}],"answer":2},{"id":"retrieval-augmented-generation-q2","type":"scenario","conceptId":"rag-failure-modes","prompt":"A user asks 'What's the SLA for Enterprise?' and gets a wrong answer. Logs show the correct section of the SLA document was not in the retrieved candidates. What should you look at first?","options":[{"text":"The system prompt's wording about using only the sources.","explanation":"The model never saw the right section, so prompt changes can't produce the correct answer."},{"text":"Chunking and retrieval: how that section was chunked and labelled, and whether hybrid or query rewriting would surface it.","explanation":"Correct. This is a recall failure. Inspect the chunk (does it mention 'Enterprise' and 'SLA'?), its metadata and the retrieval method."},{"text":"Switch to a larger generation model.","explanation":"A stronger model still can't cite text that wasn't retrieved."},{"text":"Lower the model's temperature to 0.","explanation":"Temperature affects sampling variability, not what's in the context."}],"answer":1},{"id":"retrieval-augmented-generation-q3","type":"truefalse","conceptId":"rag-chunking","prompt":"Making chunks as small as possible (e.g. single sentences) generally gives the best retrieval quality.","answer":false,"explanation":"False. Very small chunks lose context (pronouns, subject, section), so they match poorly and are ambiguous when shown to the model. Chunk size is a trade-off to tune with evaluations."},{"id":"retrieval-augmented-generation-q4","type":"short","conceptId":"rag-pipeline","prompt":"Describe the offline and online halves of a RAG pipeline.","reference":"Offline, documents are parsed, split into chunks, embedded with an embedding model, and stored with their text and metadata in a vector (and often keyword) index. Online, the user's question is embedded with the same model, the most similar chunks are retrieved and optionally reranked, and the best ones are inserted into a prompt that asks the model to answer from them with citations.","keyPoints":["Offline: chunk, embed, store with metadata","Online: embed query with the same model, retrieve","Rerank and assemble prompt with sources"]}],"takeaways":["RAG retrieves relevant chunks from your data at query time and asks the model to answer from them.","Chunk on structural boundaries and attach metadata; chunk quality caps retrieval quality.","Retrieve broadly, then rerank with a cross-encoder to a few high-precision chunks.","Enforce permissions and freshness in retrieval, not in the prompt.","When an answer is wrong, first check whether the right chunk was retrieved at all."],"prev":{"id":"embeddings-and-vector-search","title":"Embeddings and vector search","summary":"How text becomes a vector whose direction encodes meaning, how cosine similarity compares them, and how ANN indexes like HNSW find neighbours fast.","minutes":6,"level":"foundation","trackId":"ai-engineering","trackTitle":"AI Engineering","moduleId":"ai-retrieval","moduleTitle":"Retrieval and grounding","order":36,"concepts":[{"id":"embedding-vectors","name":"Embeddings"},{"id":"embedding-cosine-similarity","name":"Cosine similarity"},{"id":"vector-ann-hnsw","name":"Approximate nearest neighbour indexes (HNSW)"}],"questionCount":4},"next":{"id":"tool-calling-and-agents","title":"Tool calling and agents","summary":"How a model 'uses tools' by emitting structured calls your code executes, how that becomes an agent loop, and when a fixed workflow is the better design.","minutes":6,"level":"intermediate","trackId":"ai-engineering","trackTitle":"AI Engineering","moduleId":"ai-agents","moduleTitle":"Tools, agents and orchestration","order":38,"concepts":[{"id":"llm-tool-calling","name":"Tool calling"},{"id":"llm-agent-loop","name":"The agent loop"},{"id":"llm-workflow-vs-agent","name":"Workflows vs agents"}],"questionCount":4}}}],["$L12","$L13"],"$L14"]}],"p":"$@15","v":null,"s":"$9"}}]]
+a:[["children",{"s":{"n":"lessonId","t":"d","k":"retrieval-augmented-generation","s":[]},"h":131168,"d":{"r":["$","$2","c",{"children":[null,["$","$L5",null,{"parallelRouterKey":"children","template":["$","$L6",null,{}]}]]}],"p":"$@b","v":"$8","s":"$9"},"c":"$Qc"}]]
+1:[["children",{"s":"lesson","h":262208,"d":{"r":["$","$2","c",{"children":[null,["$","$L5",null,{"parallelRouterKey":"children","template":["$","$L6",null,{}]}]]}],"p":"$@7","v":"$8","s":"$9"},"c":"$Qa"}]]
+0:{"t":{"t":{"s":"","h":262160,"c":"$Q1"},"h":{"r":["$","$2","h",{"children":[null,["$","$L17",null,{"children":[["$","meta","0",{"charSet":"utf-8"}],["$","meta","1",{"name":"viewport","content":"width=device-width, initial-scale=1, viewport-fit=cover"}],["$","meta","2",{"name":"theme-color","content":"#fafaf9"}]]}],["$","$L19",null,{"children":[["$","div",null,{"hidden":true,"children":["$","$1a",null,{"name":"Next.Metadata","children":[["$","title","0",{"children":"Retrieval-augmented generation (RAG) · Interval"}],["$","meta","1",{"name":"description","content":"Ground model answers in your own documents: the chunk, embed, retrieve, rerank, prompt pipeline, and the ways each stage fails."}],["$","meta","2",{"name":"application-name","content":"Interval"}],["$","link","3",{"rel":"manifest","href":"/interval/manifest.webmanifest"}],["$","meta","4",{"name":"mobile-web-app-capable","content":"yes"}],["$","meta","5",{"name":"apple-mobile-web-app-title","content":"Interval"}],["$","meta","6",{"name":"apple-mobile-web-app-status-bar-style","content":"default"}],["$","link","7",{"rel":"icon","href":"/interval/icons/icon.svg","type":"image/svg+xml"}],["$","link","8",{"rel":"apple-touch-icon","href":"/interval/icons/apple-touch-icon.png"}],["$","$L1b","9",{}]]}]}],null]}],["$","meta",null,{"name":"next-size-adjust","content":""}]]}],"p":"$@1c","v":null,"s":"$9"}},"u":"$@1d","b":"a2mI1l0v3YWsVSEoQni3t"}
+1e:I[97367,["$3","$4"],"OutletBoundary"]
+12:["$","script","script-0",{"src":"/interval/_next/static/chunks/2l-lq_3vfuv0m.js","async":true}]
+13:["$","script","script-1",{"src":"/interval/_next/static/chunks/0k2j9oqjeowls.js","async":true}]
+14:["$","$L1e",null,{"children":["$","$1a",null,{"name":"Next.MetadataOutlet","children":"$@1f"}]}]
+1d:true
+9:300
+1f:null
+9:C
+b:"$undefined"
+7:"$undefined"
+1c:"$undefined"
+15:"$undefined"

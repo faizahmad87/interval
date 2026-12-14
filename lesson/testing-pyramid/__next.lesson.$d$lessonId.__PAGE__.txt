@@ -1,0 +1,152 @@
+2:"$Sreact.fragment"
+3:"/interval/_next/static/chunks/0mldxys0qykzt.js"
+4:"/interval/_next/static/chunks/2dwtzskjcm7ts.js"
+5:I[39756,["$3","$4"],"default"]
+6:I[37457,["$3","$4"],"default"]
+d:"/interval/_next/static/chunks/2l-lq_3vfuv0m.js"
+e:"/interval/_next/static/chunks/0k2j9oqjeowls.js"
+f:I[81493,["$3","$4","$d","$e"],"LessonReader"]
+16:"ViewportBoundary"
+17:I[97367,["$3","$4"],"$16"]
+18:"MetadataBoundary"
+19:I[97367,["$3","$4"],"$18"]
+1a:"$Sreact.suspense"
+1b:I[27201,["$3","$4"],"IconMark"]
+8:X
+8:C
+9:X
+10:Tfbb,<h3>What each level catches</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th></th>
+<th>Unit</th>
+<th>Integration</th>
+<th>End-to-end</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Scope</td>
+<td>One function/class, dependencies replaced</td>
+<td>Your code + one real dependency (DB, queue, HTTP API)</td>
+<td>Whole deployed system via its UI or public API</td>
+</tr>
+<tr>
+<td>Typical speed</td>
+<td>Milliseconds</td>
+<td>Tens of ms to seconds</td>
+<td>Seconds to minutes</td>
+</tr>
+<tr>
+<td>Catches</td>
+<td>Logic, edge cases, branching</td>
+<td>Wrong SQL, serialization, config, migrations, contract mismatches</td>
+<td>Broken wiring, routing, auth, deploy config, critical user flows</td>
+</tr>
+<tr>
+<td>Misses</td>
+<td>Anything at a boundary</td>
+<td>Cross-service flows, UI</td>
+<td>Rarely misses, but is poor at pinpointing <em>why</em></td>
+</tr>
+<tr>
+<td>Flakiness</td>
+<td>Very low</td>
+<td>Low to moderate</td>
+<td>Highest</td>
+</tr>
+</tbody>
+</table></div>
+<p>A failing unit test usually points at the exact line. A failing e2e test tells you "checkout is broken" and leaves the hunt to you.</p>
+<h3>Where the cost comes from</h3>
+<ul>
+<li><strong>Runtime</strong>: e2e tests boot browsers, services and data; a suite of a few hundred can take tens of minutes without parallelism.</li>
+<li><strong>Setup and data</strong>: integration and e2e tests need schema, seed data, and isolation between tests.</li>
+<li><strong>Maintenance</strong>: e2e tests couple to UI selectors and timing; a cosmetic redesign can break dozens.</li>
+</ul>
+<h3>Why higher-level tests flake</h3>
+<p>Most flakiness comes from a short list:</p>
+<ol>
+<li><strong>Timing</strong>: fixed <code>sleep</code>s, or asserting before an async operation completes. Wait for a condition instead.</li>
+<li><strong>Shared state</strong>: tests that depend on order, a shared database row, or a leftover file.</li>
+<li><strong>External services</strong>: real third-party APIs, DNS, rate limits.</li>
+<li><strong>Nondeterminism</strong>: current time, random IDs, unordered query results without <code>ORDER BY</code>.</li>
+<li><strong>Resource contention</strong>: parallel tests competing for ports or CPU in CI.</li>
+</ol>
+<h3>Test doubles</h3>
+<p>"Mock" is often used loosely for all of these, but the distinctions are useful:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Double</th>
+<th>What it does</th>
+<th>Example</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Stub</strong></td>
+<td>Returns canned answers; no assertions on it</td>
+<td><code>rates.get = () => 1.1</code></td>
+</tr>
+<tr>
+<td><strong>Mock</strong></td>
+<td>Pre-programmed with expectations; the test verifies calls</td>
+<td><code>expect(mailer.send).toHaveBeenCalledWith(...)</code></td>
+</tr>
+<tr>
+<td><strong>Spy</strong></td>
+<td>Wraps or records calls for later inspection</td>
+<td><code>vi.spyOn(logger, "warn")</code></td>
+</tr>
+<tr>
+<td><strong>Fake</strong></td>
+<td>A working, simplified implementation</td>
+<td>In-memory repository backed by a <code>Map</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>Rules of thumb:</p>
+<ul>
+<li>Use <strong>stubs and fakes</strong> for queries ("give me data"). Assert on the <em>outcome</em> of your code, not on how it asked.</li>
+<li>Use <strong>mocks</strong> for commands whose side effect <em>is</em> the behaviour you care about, e.g. "an email was sent", and only at boundaries you own.</li>
+<li>Heavy mocking of internal collaborators couples tests to implementation: a harmless refactor breaks them.</li>
+<li>A fake should itself be tested against the same contract tests as the real implementation, or it drifts.</li>
+</ul>
+<h3>Pyramid, trophy, or something else?</h3>
+<p>Some teams favour a "testing trophy" with more integration tests, because containerised real dependencies (e.g. PostgreSQL via Testcontainers) are now cheap enough to run per test file. That's compatible with the underlying rule: test at the cheapest level that can catch the bug, and keep e2e for the few journeys that would be a disaster if broken.</p>11:T2686,<p>Feature: applying a discount code at checkout.</p>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">// Unit: pure pricing logic, no doubles needed at all</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">test</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"percentage code is capped at the max discount"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, () </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=></span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> {</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  expect</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">applyDiscount</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">10_000</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, { kind: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"pct"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, value: </span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">50</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, maxCents: </span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">2_000</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> })).</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">toBe</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">8_000</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">);</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">});</span></span></code></pre>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">// Integration: real PostgreSQL in a container, real repository code</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">test</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"redeeming a single-use code twice fails"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">async</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> () </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=></span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> {</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">  const</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> repo</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> new</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> PgDiscountCodes</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(pool); </span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">// pool -> throwaway test DB</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">  await</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> repo.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">create</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">({ code: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"WELCOME"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, singleUse: </span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">true</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> });</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">  await</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> repo.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">redeem</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"WELCOME"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"user-1"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">);</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">  await</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> expect</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(repo.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">redeem</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"WELCOME"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"user-2"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">)).rejects.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">toThrow</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(AlreadyRedeemed);</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">});</span></span></code></pre>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">// E2E (Playwright): the critical path through the real UI</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">test</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"customer can apply a code and pay"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">async</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> ({ </span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">page</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> }) </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=></span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> {</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">  await</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> page.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">goto</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"/cart"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">);</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">  await</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> page.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">getByLabel</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"Discount code"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">).</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">fill</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"WELCOME"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">);</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">  await</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> page.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">getByRole</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"button"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, { name: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"Apply"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> }).</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">click</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">();</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">  await</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> expect</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(page.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">getByTestId</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"total"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">)).</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">toHaveText</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"€80.00"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">); </span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">// auto-waits</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">});</span></span></code></pre>
+<p>The capping rule has many edge cases, so it gets many unit tests. The uniqueness guarantee lives in a database constraint, so only an integration test can prove it. The e2e test covers one happy path and relies on auto-waiting assertions rather than <code>sleep</code>.</p>c:[["children",{"s":"__PAGE__","h":160,"d":{"r":["$","$2","c",{"children":[["$","$Lf",null,{"lesson":{"meta":{"id":"testing-pyramid","title":"The testing pyramid and test doubles","summary":"What unit, integration and end-to-end tests each catch, what they cost, why the slow ones flake, and when to use a mock, stub or fake.","minutes":6,"level":"foundation","trackId":"software-engineering","trackTitle":"Software Engineering","moduleId":"swe-testing","moduleTitle":"Testing","order":32,"concepts":[{"id":"testing-pyramid-levels","name":"Test levels and their trade-offs"},{"id":"testing-flakiness","name":"Test flakiness"},{"id":"testing-doubles","name":"Test doubles: stubs, mocks and fakes"}],"questionCount":4},"concepts":[{"id":"testing-pyramid-levels","name":"Test levels and their trade-offs","summary":"Unit, integration and end-to-end tests trade speed and precision against realism and confidence."},{"id":"testing-flakiness","name":"Test flakiness","summary":"A flaky test passes and fails on the same code, usually due to timing, shared state or external dependencies."},{"id":"testing-doubles","name":"Test doubles: stubs, mocks and fakes","summary":"Stand-ins for real dependencies: stubs return canned answers, mocks verify interactions, fakes are lightweight working implementations."}],"html":{"intro":"<p>The <strong>testing pyramid</strong> is a guideline for how to spread effort across test types: many fast <strong>unit tests</strong> at the base, fewer <strong>integration tests</strong> in the middle, and a small number of <strong>end-to-end (e2e)</strong> tests at the top. Each level up is slower, more expensive and more realistic.</p>\n<p>The shape matters less than the reasoning behind it: catch each kind of bug at the cheapest level that can catch it. Pure logic bugs belong in unit tests; \"our SQL doesn't match the schema\" needs an integration test; \"the login button doesn't submit\" needs an e2e test. <strong>Test doubles</strong> (stubs, mocks, fakes) are what let lower levels isolate code from slow or unpredictable dependencies.</p>","why":"<p>A slow, flaky suite is worse than useless: engineers stop trusting red builds, re-run until green, and real regressions slip through. A suite of only mocked unit tests has the opposite failure: everything passes while production breaks at the seams between components.</p>\n<p>Knowing what each level catches lets you put a new test in the right place, delete tests that cost more than they protect, and diagnose why the CI pipeline takes 40 minutes.</p>","explanation":"$10","deepDives":[{"title":"Contract tests between services","html":"<p>In a system of services, a full e2e environment for every change becomes slow and fragile. <strong>Consumer-driven contract tests</strong> (e.g. Pact) let each consumer record the requests it makes and the response shapes it depends on. The provider's CI then replays those contracts against the real provider code.</p>\n<p>This catches \"provider renamed a field the mobile app uses\" at the provider's build time, without deploying both sides together. It does not test business flows across services, so you still keep a handful of e2e smoke tests, but far fewer.</p>\n<p>A lighter variant: generate types and validators from an OpenAPI or protobuf schema and fail the build when the schema changes incompatibly.</p>"}],"example":{"title":"One feature, three levels","html":"$11"},"scenario":{"title":"All green, production down","html":"<p>A team's user-signup service had 95% line coverage, nearly all from unit tests that mocked the repository. A migration renamed <code>users.email</code> to <code>users.email_address</code>. Every test passed; signup failed in production immediately after deploy.</p>\n<p><strong>What happened:</strong> the mocks encoded the team's assumption about the schema, not the schema itself. No test exercised the real SQL against the migrated database.</p>\n<p><strong>The fix:</strong> they added integration tests for each repository, run against a PostgreSQL container with all migrations applied, and deleted dozens of unit tests that only asserted \"the repository was called with X\". The suite got slightly slower and caught the next schema mismatch before merge.</p>"}},"misconceptions":[{"myth":"High code coverage means the system is well tested.","reality":"Coverage shows which lines ran, not whether meaningful assertions were made or whether components work together. Mock-heavy suites can reach high coverage and miss boundary bugs."},{"myth":"Flaky tests are just bad luck; re-running is a fine fix.","reality":"Flakiness has causes (timing, shared state, external calls, nondeterminism) and sometimes reveals real race conditions. Automatic retries hide both."},{"myth":"Mocks, stubs and fakes are interchangeable names for the same thing.","reality":"Stubs supply data, mocks verify interactions, fakes are working lightweight implementations. Choosing the wrong one couples tests to implementation details."}],"questions":[{"id":"testing-pyramid-q1","type":"mcq","conceptId":"testing-pyramid-levels","prompt":"Which bug is a unit test with a mocked repository *least* likely to catch?","options":[{"text":"An off-by-one error in pagination arithmetic.","explanation":"Pure logic is exactly what unit tests catch well."},{"text":"A query that references a column renamed by a migration.","explanation":"Correct. The mock encodes your assumption about the schema; only running the real SQL against the real schema reveals the mismatch."},{"text":"A missing null check when a user has no address.","explanation":"A unit test can easily feed a user with no address and observe the failure."},{"text":"Wrong rounding when converting currencies.","explanation":"Deterministic arithmetic is ideal unit-test territory."}],"answer":1},{"id":"testing-pyramid-q2","type":"mcq","conceptId":"testing-doubles","prompt":"You replace a `UserRepository` with a class that stores users in a `Map` and implements every method. What kind of test double is this?","options":[{"text":"A stub","explanation":"A stub returns fixed canned answers and has no real behaviour; this double actually stores and retrieves data."},{"text":"A mock","explanation":"A mock is defined by expectations on how it is called, which the test verifies. Nothing here is verifying calls."},{"text":"A fake","explanation":"Correct. A fake is a working implementation with a shortcut (memory instead of a database)."},{"text":"A spy","explanation":"A spy records calls, often wrapping a real object. It isn't a reimplementation."}],"answer":2},{"id":"testing-pyramid-q3","type":"scenario","conceptId":"testing-flakiness","prompt":"An e2e test clicks 'Save', waits `sleep(500)`, then asserts a toast is visible. It fails about 1 run in 20 in CI but never locally. What's the best first fix?","options":[{"text":"Increase the sleep to 2000 ms.","explanation":"This makes the test slower and only shifts the threshold; under CI load it can still fail."},{"text":"Mark the test to retry three times.","explanation":"Retries hide the symptom and the cost; they also hide a real slowness regression."},{"text":"Replace the sleep with an assertion that waits for the toast to appear, with a timeout.","explanation":"Correct. Condition-based waiting passes as soon as the state is reached and tolerates slower CI machines."},{"text":"Move the test to run only on developer laptops.","explanation":"That removes coverage from the pipeline that actually gates releases."}],"answer":2},{"id":"testing-pyramid-q4","type":"truefalse","conceptId":"testing-doubles","prompt":"Asserting that an internal helper was called with specific arguments is generally a good way to make unit tests robust to refactoring.","answer":false,"explanation":"False. Verifying internal interactions couples the test to the implementation, so behaviour-preserving refactors break it. Assert on outcomes, and reserve mocks for side effects at boundaries."}],"takeaways":["Catch each class of bug at the cheapest test level that can catch it.","Unit tests pinpoint logic bugs; integration tests catch boundary bugs; e2e tests protect a few critical journeys.","Flakiness has concrete causes (timing, shared state, external services, nondeterminism) and should be fixed, not retried away.","Use stubs and fakes for data, mocks only for side effects at boundaries, and assert on outcomes.","Mocks encode your assumptions; only a test against the real dependency can falsify them."],"prev":{"id":"dependency-injection","title":"Dependency injection","summary":"Pass collaborators in instead of reaching out for them: constructor injection, a single composition root, and why it makes testing easy, with no framework required.","minutes":5,"level":"foundation","trackId":"software-engineering","trackTitle":"Software Engineering","moduleId":"swe-design","moduleTitle":"Code design","order":31,"concepts":[{"id":"di-constructor-injection","name":"Constructor injection"},{"id":"di-composition-root","name":"Composition root"},{"id":"di-test-seams","name":"Injection as a test seam"}],"questionCount":4},"next":{"id":"git-internals","title":"Git internals: objects and refs","summary":"Git is a content-addressed store of blobs, trees and commits plus a few movable pointers; once you see that, merge, rebase and reset stop being mysterious.","minutes":6,"level":"intermediate","trackId":"software-engineering","trackTitle":"Software Engineering","moduleId":"swe-delivery","moduleTitle":"Version control and delivery","order":33,"concepts":[{"id":"git-object-model","name":"Git object model"},{"id":"git-refs-and-head","name":"Refs and HEAD"},{"id":"git-history-rewriting","name":"What merge, rebase and reset do to refs"}],"questionCount":4}}}],["$L12","$L13"],"$L14"]}],"p":"$@15","v":null,"s":"$9"}}]]
+a:[["children",{"s":{"n":"lessonId","t":"d","k":"testing-pyramid","s":[]},"h":131168,"d":{"r":["$","$2","c",{"children":[null,["$","$L5",null,{"parallelRouterKey":"children","template":["$","$L6",null,{}]}]]}],"p":"$@b","v":"$8","s":"$9"},"c":"$Qc"}]]
+1:[["children",{"s":"lesson","h":262208,"d":{"r":["$","$2","c",{"children":[null,["$","$L5",null,{"parallelRouterKey":"children","template":["$","$L6",null,{}]}]]}],"p":"$@7","v":"$8","s":"$9"},"c":"$Qa"}]]
+0:{"t":{"t":{"s":"","h":262160,"c":"$Q1"},"h":{"r":["$","$2","h",{"children":[null,["$","$L17",null,{"children":[["$","meta","0",{"charSet":"utf-8"}],["$","meta","1",{"name":"viewport","content":"width=device-width, initial-scale=1, viewport-fit=cover"}],["$","meta","2",{"name":"theme-color","content":"#fafaf9"}]]}],["$","$L19",null,{"children":[["$","div",null,{"hidden":true,"children":["$","$1a",null,{"name":"Next.Metadata","children":[["$","title","0",{"children":"The testing pyramid and test doubles · Interval"}],["$","meta","1",{"name":"description","content":"What unit, integration and end-to-end tests each catch, what they cost, why the slow ones flake, and when to use a mock, stub or fake."}],["$","meta","2",{"name":"application-name","content":"Interval"}],["$","link","3",{"rel":"manifest","href":"/interval/manifest.webmanifest"}],["$","meta","4",{"name":"mobile-web-app-capable","content":"yes"}],["$","meta","5",{"name":"apple-mobile-web-app-title","content":"Interval"}],["$","meta","6",{"name":"apple-mobile-web-app-status-bar-style","content":"default"}],["$","link","7",{"rel":"icon","href":"/interval/icons/icon.svg","type":"image/svg+xml"}],["$","link","8",{"rel":"apple-touch-icon","href":"/interval/icons/apple-touch-icon.png"}],["$","$L1b","9",{}]]}]}],null]}],["$","meta",null,{"name":"next-size-adjust","content":""}]]}],"p":"$@1c","v":null,"s":"$9"}},"u":"$@1d","b":"a2mI1l0v3YWsVSEoQni3t"}
+1e:I[97367,["$3","$4"],"OutletBoundary"]
+12:["$","script","script-0",{"src":"/interval/_next/static/chunks/2l-lq_3vfuv0m.js","async":true}]
+13:["$","script","script-1",{"src":"/interval/_next/static/chunks/0k2j9oqjeowls.js","async":true}]
+14:["$","$L1e",null,{"children":["$","$1a",null,{"name":"Next.MetadataOutlet","children":"$@1f"}]}]
+1d:true
+9:300
+1f:null
+9:C
+b:"$undefined"
+7:"$undefined"
+1c:"$undefined"
+15:"$undefined"

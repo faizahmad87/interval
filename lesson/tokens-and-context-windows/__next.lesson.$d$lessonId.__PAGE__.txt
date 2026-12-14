@@ -1,0 +1,100 @@
+2:"$Sreact.fragment"
+3:"/interval/_next/static/chunks/0mldxys0qykzt.js"
+4:"/interval/_next/static/chunks/2dwtzskjcm7ts.js"
+5:I[39756,["$3","$4"],"default"]
+6:I[37457,["$3","$4"],"default"]
+d:"/interval/_next/static/chunks/2l-lq_3vfuv0m.js"
+e:"/interval/_next/static/chunks/0k2j9oqjeowls.js"
+f:I[81493,["$3","$4","$d","$e"],"LessonReader"]
+17:"ViewportBoundary"
+18:I[97367,["$3","$4"],"$17"]
+19:"MetadataBoundary"
+1a:I[97367,["$3","$4"],"$19"]
+1b:"$Sreact.suspense"
+1c:I[27201,["$3","$4"],"IconMark"]
+8:X
+8:C
+9:X
+10:T1104,<h3>How subword tokenization works</h3>
+<p>Most modern LLMs use a variant of <strong>byte pair encoding (BPE)</strong> or a close relative (e.g. Unigram/SentencePiece). Training a BPE tokenizer looks like this:</p>
+<ol>
+<li>Start with a base vocabulary of individual bytes (or characters).</li>
+<li>Count every adjacent pair in a large training corpus.</li>
+<li>Merge the most frequent pair into a new token and add it to the vocabulary.</li>
+<li>Repeat until the vocabulary reaches the target size.</li>
+</ol>
+<p>At inference time, text is split using those learned merges. Frequent sequences (<code>the</code>, <code> function</code>, <code>ing</code>) become single tokens; rare ones fall back to smaller pieces, down to raw bytes, so any input can be encoded. Many tokenizers fold a leading space into the token, so <code>"hello"</code> and <code>" hello"</code> are different tokens.</p>
+<h3>Why token count ≠ word count</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Text</th>
+<th>Typical behaviour</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Common English prose</td>
+<td>Roughly 3–4 characters per token, or about 0.75 words per token</td>
+</tr>
+<tr>
+<td>Code</td>
+<td>Identifiers, indentation and punctuation often split into many tokens</td>
+</tr>
+<tr>
+<td>Numbers, UUIDs, hashes</td>
+<td>Split into short chunks; a UUID can be 20+ tokens</td>
+</tr>
+<tr>
+<td>Many non-Latin scripts</td>
+<td>Often noticeably more tokens for the same meaning, because the tokenizer's training data was English-heavy</td>
+</tr>
+</tbody>
+</table></div>
+<p>These ratios vary by tokenizer, and different model families use different tokenizers, so <strong>count with the tokenizer of the model you're calling</strong> (most providers expose a library or a token-counting endpoint) rather than estimating from word counts.</p>
+<p>Because the model sees <code>strawberry</code> as perhaps two or three tokens, not ten letters, tasks like "count the r's" are hard for it: the letters aren't directly visible in its input.</p>
+<h3>The context window is a budget</h3>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span>context window = system prompt + tools/schemas + retrieved docs</span></span>
+<span class="line"><span>               + conversation history + current message</span></span>
+<span class="line"><span>               + generated output (up to max output tokens)</span></span></code></pre>
+<p>APIs usually also cap output separately (a max output tokens setting, much smaller than the window). If input plus requested output exceeds the window, the API rejects the request, or a client library truncates older messages. Long-running chat or agent sessions must therefore <strong>trim, summarise or retrieve</strong> history rather than append forever.</p>
+<h3>Cost and latency</h3>
+<p>Generation happens in two phases:</p>
+<ul>
+<li><strong>Prefill</strong>: the model processes all input tokens, largely in parallel. Longer input means a longer wait for the first output token (<em>time to first token</em>).</li>
+<li><strong>Decode</strong>: output tokens are produced <strong>one at a time</strong>, each depending on the previous ones. Total generation time grows roughly linearly with output length.</li>
+</ul>
+<p>Providers typically price input and output tokens separately, with output tokens costing several times more. Many also offer cheaper rates for <strong>cached</strong> input prefixes, which rewards putting stable content (instructions, tool definitions) first and variable content last.</p>
+<p>Under the hood, standard attention compute grows quadratically with sequence length, and the per-request memory for the key/value cache grows linearly. That is why very long contexts are slower and more expensive per request, even when they fit.</p>
+<h3>Long context isn't perfect recall</h3>
+<p>Research such as "Lost in the Middle" (Liu et al., 2023) found that models used information at the <strong>start and end</strong> of a long context more reliably than information buried in the middle. Newer models have improved, but the practical advice holds: put the most important instructions and evidence where they're prominent, and don't assume that stuffing more documents in always helps.</p>11:T417,<p>In a decoder-only transformer, each new token attends to every previous token. To avoid recomputing everything for each step, the server keeps a <strong>key/value (KV) cache</strong>: for every layer and every past token, the attention keys and values.</p>
+<p>Its size per request is roughly:</p>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span>2 (K and V) × layers × kv_heads × head_dim × tokens × bytes_per_value</span></span></code></pre>
+<p>For a mid-sized model this lands in the range of tens to hundreds of kilobytes per token, so a request with hundreds of thousands of tokens can need many gigabytes of accelerator memory just for its cache. That memory can't serve other requests, which is one reason long-context requests cost more and why techniques like grouped-query attention (fewer KV heads) and prompt caching (reusing a stored KV cache for an identical prefix) exist.</p>12:T6bb,<p>You need to summarise 20,000 support tickets. Each ticket averages 1,500 English words, you use an 800-token instruction prompt, and you want summaries of about 150 words.</p>
+<p>Using the rough 0.75 words/token rule:</p>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span>ticket tokens   ≈ 1,500 / 0.75   = 2,000</span></span>
+<span class="line"><span>input / request ≈ 2,000 + 800    = 2,800 tokens</span></span>
+<span class="line"><span>output / request≈ 150 / 0.75     = 200 tokens</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span>total input     = 20,000 × 2,800 = 56,000,000 tokens</span></span>
+<span class="line"><span>total output    = 20,000 × 200   =  4,000,000 tokens</span></span></code></pre>
+<p>With a <em>hypothetical</em> price of $1 per million input tokens and $5 per million output tokens:</p>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span>input  56 M × $1 = $56</span></span>
+<span class="line"><span>output  4 M × $5 = $20</span></span>
+<span class="line"><span>total             ≈ $76</span></span></code></pre>
+<p>Observations: input dominates cost here even though output is pricier per token. The 800-token instruction is 29% of every request; if the provider supports prompt caching for a shared prefix, it gets cheaper. If tickets contain logs, stack traces or non-English text, re-measure with the real tokenizer: the 0.75 ratio can be badly off.</p>c:[["children",{"s":"__PAGE__","h":160,"d":{"r":["$","$2","c",{"children":[["$","$Lf",null,{"lesson":{"meta":{"id":"tokens-and-context-windows","title":"Tokens and context windows","summary":"Models read and write tokens, not words; how tokenization works, why the context window is a hard budget, and how token counts drive cost and latency.","minutes":5,"level":"foundation","trackId":"ai-engineering","trackTitle":"AI Engineering","moduleId":"ai-llm-foundations","moduleTitle":"LLM foundations","order":35,"concepts":[{"id":"llm-tokenization-bpe","name":"Subword tokenization (BPE)"},{"id":"llm-context-window","name":"Context window"},{"id":"llm-token-cost-latency","name":"Token cost and latency"}],"questionCount":4},"concepts":[{"id":"llm-tokenization-bpe","name":"Subword tokenization (BPE)","summary":"Text is split into subword units from a fixed vocabulary learned by repeatedly merging frequent byte or character pairs."},{"id":"llm-context-window","name":"Context window","summary":"The maximum number of tokens, input and generated output combined, a model can attend to in one request."},{"id":"llm-token-cost-latency","name":"Token cost and latency","summary":"Input tokens drive prefill time and cost; output tokens are generated one at a time and dominate generation time."}],"html":{"intro":"<p>A language model never sees characters or words. A <strong>tokenizer</strong> first converts text into a sequence of integer <strong>tokens</strong> drawn from a fixed vocabulary, typically tens of thousands to a few hundred thousand entries. Common words are often a single token; rarer words, names, code identifiers and many non-English scripts get split into several pieces.</p>\n<p>The <strong>context window</strong> is the maximum number of tokens the model can process in one request, counting your instructions, any documents, the conversation so far, <em>and</em> the tokens it generates. Today's windows range from tens of thousands to millions of tokens. Everything about an LLM call — what fits, what it costs, how long it takes — is measured in tokens.</p>","why":"<p>Pricing, rate limits and latency are all per token, so a prompt that is twice as many tokens as you thought is a bill that's twice as large. Context limits are hard limits: exceed them and the request fails or your framework silently truncates something important.</p>\n<p>Tokenization also explains odd model behaviour: difficulty counting letters in a word, inconsistent handling of numbers, and why the same text costs more in some languages than others.</p>","explanation":"$10","deepDives":[{"title":"Why the KV cache makes long conversations expensive","html":"$11"}],"example":{"title":"Estimating the cost of a summarisation job","html":"$12"},"scenario":{"title":"The support bot that forgot its rules","html":"<p>A support chatbot worked well in testing but, in long conversations, started ignoring its policy (\"never promise refunds\"). Some long sessions also failed outright with a context-length error.</p>\n<p><strong>What happened:</strong> the app appended every turn to the message list. The client library, on hitting the limit, dropped the <em>oldest</em> messages first, and the policy instructions had been sent as the first user message rather than the system prompt. In other sessions, a pasted log file pushed the request over the window entirely.</p>\n<p><strong>The fix:</strong> policy moved into the system prompt, which is never trimmed. History is now capped by a token budget: the last N turns verbatim plus a running summary of older ones. Pasted attachments are measured with the model's tokenizer and truncated or chunked before sending, and the app reserves a fixed output budget so the response always fits.</p>"}},"misconceptions":[{"myth":"One token is one word.","reality":"Tokens are subword units. English prose averages roughly 0.75 words per token, and code, numbers and many non-English languages use considerably more tokens per word."},{"myth":"The context window only limits how much input you can send.","reality":"Generated output shares the same window. A request whose input nearly fills the window leaves little room for the answer."},{"myth":"If information is in the context window, the model will reliably use it.","reality":"Recall degrades with long, cluttered contexts, and information in the middle has been shown to be used less reliably than at the start or end."}],"questions":[{"id":"tokens-and-context-windows-q1","type":"mcq","conceptId":"llm-tokenization-bpe","prompt":"How does a BPE tokenizer build its vocabulary?","options":[{"text":"It assigns one token to every word in a dictionary, plus an unknown-word token.","explanation":"That is word-level tokenization. BPE avoids an unknown token by falling back to smaller units down to bytes."},{"text":"It learns embeddings first, then clusters similar words into shared tokens.","explanation":"Tokenization is a separate, earlier step based on frequency statistics, not on embeddings."},{"text":"It repeatedly merges the most frequent adjacent pair of symbols in a training corpus until the vocabulary reaches a target size.","explanation":"Correct. Frequent sequences become single tokens; rare text decomposes into smaller pieces."},{"text":"It splits text into fixed four-character chunks.","explanation":"The 'about four characters per token' figure is an average for English, not a rule; token lengths vary widely."}],"answer":2},{"id":"tokens-and-context-windows-q2","type":"truefalse","conceptId":"llm-context-window","prompt":"The tokens a model generates in its response count against the same context window as the prompt.","answer":true,"explanation":"True. The window covers the whole sequence the model attends to: input plus output. APIs also apply a separate, smaller cap on output tokens."},{"id":"tokens-and-context-windows-q3","type":"scenario","conceptId":"llm-token-cost-latency","prompt":"Users complain a feature feels slow. Each call sends ~3,000 input tokens and asks the model to return a 1,500-token JSON document, of which the UI uses three fields. What change most reduces latency?","options":[{"text":"Shrink the input prompt from 3,000 to 2,000 tokens.","explanation":"This trims prefill time a little, but prefill is parallel and usually fast compared with generating 1,500 tokens sequentially."},{"text":"Ask only for the three fields needed, cutting output to well under 100 tokens.","explanation":"Correct. Output tokens are generated one at a time, so total time scales with output length. Cutting output is the biggest lever."},{"text":"Switch to a model with a larger context window.","explanation":"The request already fits; a bigger window doesn't make generation faster."},{"text":"Send the request twice in parallel and use whichever returns first.","explanation":"Hedging can trim tail latency but doubles cost and doesn't change the typical generation time."}],"answer":1},{"id":"tokens-and-context-windows-q4","type":"short","conceptId":"llm-tokenization-bpe","prompt":"Why might the same paragraph cost more tokens in one language than in another, or with one model than another?","reference":"Token counts depend on the tokenizer's learned vocabulary. Tokenizers trained mostly on English text have merged many English sequences into single tokens, while other scripts fall back to smaller pieces, sometimes individual bytes. Different model families also use different tokenizers and vocabulary sizes, so the same text produces different counts.","keyPoints":["Vocabulary learned from training data frequency","Under-represented languages split into more pieces","Tokenizers differ between model families"]}],"takeaways":["Models process subword tokens; English prose averages roughly 0.75 words per token, and code and other languages often use more.","The context window is a hard budget shared by instructions, history, documents and the generated output.","Input length mainly affects time to first token; output length dominates total generation time.","Count tokens with the target model's tokenizer, not word counts, when sizing prompts and costs.","Long contexts are slower, costlier and not perfectly recalled; put key information where it is prominent."],"prev":{"id":"logging-and-observability","title":"Logging and observability","summary":"Logs, metrics and traces answer different questions; structured logs, correlation IDs and the RED/USE methods turn them into something you can debug production with.","minutes":6,"level":"intermediate","trackId":"software-engineering","trackTitle":"Software Engineering","moduleId":"swe-production","moduleTitle":"Running in production","order":34,"concepts":[{"id":"obs-three-signals","name":"Logs, metrics and traces"},{"id":"obs-structured-logging","name":"Structured logging and correlation IDs"},{"id":"obs-metric-cardinality","name":"Metric cardinality"},{"id":"obs-red-use-methods","name":"RED and USE methods"}],"questionCount":4},"next":{"id":"embeddings-and-vector-search","title":"Embeddings and vector search","summary":"How text becomes a vector whose direction encodes meaning, how cosine similarity compares them, and how ANN indexes like HNSW find neighbours fast.","minutes":6,"level":"foundation","trackId":"ai-engineering","trackTitle":"AI Engineering","moduleId":"ai-retrieval","moduleTitle":"Retrieval and grounding","order":36,"concepts":[{"id":"embedding-vectors","name":"Embeddings"},{"id":"embedding-cosine-similarity","name":"Cosine similarity"},{"id":"vector-ann-hnsw","name":"Approximate nearest neighbour indexes (HNSW)"}],"questionCount":4}}}],["$L13","$L14"],"$L15"]}],"p":"$@16","v":null,"s":"$9"}}]]
+a:[["children",{"s":{"n":"lessonId","t":"d","k":"tokens-and-context-windows","s":[]},"h":131168,"d":{"r":["$","$2","c",{"children":[null,["$","$L5",null,{"parallelRouterKey":"children","template":["$","$L6",null,{}]}]]}],"p":"$@b","v":"$8","s":"$9"},"c":"$Qc"}]]
+1:[["children",{"s":"lesson","h":262208,"d":{"r":["$","$2","c",{"children":[null,["$","$L5",null,{"parallelRouterKey":"children","template":["$","$L6",null,{}]}]]}],"p":"$@7","v":"$8","s":"$9"},"c":"$Qa"}]]
+0:{"t":{"t":{"s":"","h":262160,"c":"$Q1"},"h":{"r":["$","$2","h",{"children":[null,["$","$L18",null,{"children":[["$","meta","0",{"charSet":"utf-8"}],["$","meta","1",{"name":"viewport","content":"width=device-width, initial-scale=1, viewport-fit=cover"}],["$","meta","2",{"name":"theme-color","content":"#fafaf9"}]]}],["$","$L1a",null,{"children":[["$","div",null,{"hidden":true,"children":["$","$1b",null,{"name":"Next.Metadata","children":[["$","title","0",{"children":"Tokens and context windows · Interval"}],["$","meta","1",{"name":"description","content":"Models read and write tokens, not words; how tokenization works, why the context window is a hard budget, and how token counts drive cost and latency."}],["$","meta","2",{"name":"application-name","content":"Interval"}],["$","link","3",{"rel":"manifest","href":"/interval/manifest.webmanifest"}],["$","meta","4",{"name":"mobile-web-app-capable","content":"yes"}],["$","meta","5",{"name":"apple-mobile-web-app-title","content":"Interval"}],["$","meta","6",{"name":"apple-mobile-web-app-status-bar-style","content":"default"}],["$","link","7",{"rel":"icon","href":"/interval/icons/icon.svg","type":"image/svg+xml"}],["$","link","8",{"rel":"apple-touch-icon","href":"/interval/icons/apple-touch-icon.png"}],["$","$L1c","9",{}]]}]}],null]}],["$","meta",null,{"name":"next-size-adjust","content":""}]]}],"p":"$@1d","v":null,"s":"$9"}},"u":"$@1e","b":"a2mI1l0v3YWsVSEoQni3t"}
+1f:I[97367,["$3","$4"],"OutletBoundary"]
+13:["$","script","script-0",{"src":"/interval/_next/static/chunks/2l-lq_3vfuv0m.js","async":true}]
+14:["$","script","script-1",{"src":"/interval/_next/static/chunks/0k2j9oqjeowls.js","async":true}]
+15:["$","$L1f",null,{"children":["$","$1b",null,{"name":"Next.MetadataOutlet","children":"$@20"}]}]
+1e:true
+9:300
+20:null
+9:C
+b:"$undefined"
+7:"$undefined"
+1d:"$undefined"
+16:"$undefined"

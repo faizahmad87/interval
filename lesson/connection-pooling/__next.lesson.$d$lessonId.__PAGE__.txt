@@ -1,0 +1,118 @@
+2:"$Sreact.fragment"
+3:"/interval/_next/static/chunks/0mldxys0qykzt.js"
+4:"/interval/_next/static/chunks/2dwtzskjcm7ts.js"
+5:I[39756,["$3","$4"],"default"]
+6:I[37457,["$3","$4"],"default"]
+d:"/interval/_next/static/chunks/2l-lq_3vfuv0m.js"
+e:"/interval/_next/static/chunks/0k2j9oqjeowls.js"
+f:I[81493,["$3","$4","$d","$e"],"LessonReader"]
+18:"ViewportBoundary"
+19:I[97367,["$3","$4"],"$18"]
+1a:"MetadataBoundary"
+1b:I[97367,["$3","$4"],"$1a"]
+1c:"$Sreact.suspense"
+1d:I[27201,["$3","$4"],"IconMark"]
+8:X
+8:C
+9:X
+10:Tf7e,<h3>Why PostgreSQL connections are expensive</h3>
+<ul>
+<li><strong>Process per connection.</strong> The postmaster forks a backend process for each connection. Each costs a few MB at baseline and grows with per-query memory (<code>work_mem</code> is per sort/hash operation, not per connection) and cached catalog data.</li>
+<li><strong>Setup latency.</strong> TCP handshake, TLS handshake, and SCRAM authentication (which is deliberately CPU-expensive) add up to several milliseconds on a local network and tens of milliseconds across regions — often more than the query itself.</li>
+<li><strong>Contention when busy.</strong> With hundreds of <em>active</em> backends, the CPUs context-switch constantly and backends contend on shared locks and buffers. Throughput plateaus and latency climbs.</li>
+</ul>
+<p><code>max_connections</code> defaults to 100. Raising it to thousands is possible, but idle connections still cost memory and active ones still contend.</p>
+<h3>Where the pool sits</h3>
+<figure class="mermaid-figure" data-mermaid="graph LR
+  A1[&#x22;App instance 1 (pool: 10)&#x22;] --> P[&#x22;PgBouncer&#x22;]
+  A2[&#x22;App instance 2 (pool: 10)&#x22;] --> P
+  A3[&#x22;App instance N (pool: 10)&#x22;] --> P
+  P -->|&#x22;~40 server connections&#x22;| DB[(&#x22;PostgreSQL&#x22;)]
+"><pre class="mermaid-source">graph LR
+  A1["App instance 1 (pool: 10)"] --> P["PgBouncer"]
+  A2["App instance 2 (pool: 10)"] --> P
+  A3["App instance N (pool: 10)"] --> P
+  P -->|"~40 server connections"| DB[("PostgreSQL")]
+</pre></figure>
+<p>The application-side pool saves setup latency. The external pooler <strong>multiplexes</strong> many client connections onto a small number of server connections, so total database connections no longer grow with the number of app instances.</p>
+<h3>PgBouncer pooling modes</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Mode</th>
+<th>Server connection is held for</th>
+<th>Breaks</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>session</code></td>
+<td>The whole client connection</td>
+<td>Nothing — but no multiplexing gain while clients stay connected</td>
+</tr>
+<tr>
+<td><code>transaction</code></td>
+<td>One transaction</td>
+<td>Session state: <code>SET</code> (use <code>SET LOCAL</code>), session advisory locks, <code>LISTEN</code>, <code>WITH HOLD</code> cursors, temp tables across transactions</td>
+</tr>
+<tr>
+<td><code>statement</code></td>
+<td>One statement</td>
+<td>Multi-statement transactions entirely</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Transaction mode</strong> is the common choice: between transactions, the server connection goes back to the pool for another client. Protocol-level prepared statements historically broke in this mode; PgBouncer 1.21+ can track them when <code>max_prepared_statements</code> is set.</p>
+<h3>Sizing the pool</h3>
+<p>The database can only do as much work at once as it has CPU cores and I/O to serve. A common starting point is <strong>(cores × 2) + effective spindle count</strong> for the number of <em>actively working</em> connections — for an 8-core server on SSDs, a few dozen at most. Measure and adjust from there.</p>
+<p>To check what the app needs, use Little's law: <strong>connections busy ≈ requests per second × time each request holds a connection</strong>. Then make sure the sum across instances stays under the database limit:</p>
+<p><code>instances × pool size per instance ≤ server connections available</code></p>
+<h3>Serverless and autoscaling pitfalls</h3>
+<p>Each Lambda/Cloud Run instance has its own pool. Scale-out from 10 to 500 instances multiplies connections by 50, all opened at once — a <em>connection storm</em>. Frozen or idle instances keep their connections open.</p>
+<p>Use a pool size of 1–2 per function instance, put an external pooler in front of the database (PgBouncer, RDS Proxy, or your provider's built-in pooler), and avoid session state that forces the proxy to pin a connection to one client.</p>11:T43c,<p>Consider a 16-core database server receiving queries that each need about 2 ms of CPU.</p>
+<p>With 16 active connections, each core runs one query at a time, finishing ~8,000 queries per second with ~2 ms latency.</p>
+<p>With 400 active connections, the same cores still finish at most ~8,000 queries per second — CPU is the limit — but each query now waits behind roughly 25 others, so latency rises to ~50 ms. On top of that, context switching, cache misses and contention on shared structures (lock manager, buffer mapping, WAL insertion) <em>reduce</em> total throughput.</p>
+<p>A pool that queues excess requests <strong>in the application</strong> keeps the database at its efficient concurrency. The queue wait shows up in pool metrics (HikariCP's <code>pending</code> threads, PgBouncer's <code>cl_waiting</code> in <code>SHOW POOLS</code>), where it is visible and bounded, instead of inside the database as general slowness.</p>
+<p>Set a pool <strong>acquire timeout</strong> (e.g. 1–5 s) so requests fail fast under overload rather than piling up indefinitely.</p>12:Tefd,<p>A service handles <strong>1,500 requests/s</strong> at peak. Each request runs 2 queries in one transaction, holding a connection for about <strong>8 ms</strong> in total.</p>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span>busy connections ≈ 1,500 req/s × 0.008 s = 12</span></span>
+<span class="line"><span>add headroom for bursts (×2–3)          ≈ 30 server connections</span></span></code></pre>
+<p>It runs on 20 pods. Giving each pod a direct pool of 20 would mean 400 connections — far more than needed, and over the default <code>max_connections</code>. With PgBouncer in transaction mode:</p>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">; pgbouncer.ini</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">[databases]</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">app</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> = </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">host</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">=10.0.0.5 </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">port</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">=5432 </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">dbname</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">=app</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">[pgbouncer]</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">pool_mode</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> = transaction</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">max_client_conn</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> = 2000       </span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">; client connections from all pods</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">default_pool_size</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> = 30       </span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">; server connections per user/database pair</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">reserve_pool_size</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> = 5</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">server_idle_timeout</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> = 60</span></span></code></pre>
+<p>Each pod keeps a small client-side pool (say 10) pointed at PgBouncer, so the 200 client connections share 30 real backends.</p>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span>$ psql -p 6432 pgbouncer -c "SHOW POOLS;"</span></span>
+<span class="line"><span> database | user | cl_active | cl_waiting | ... | sv_active | sv_idle | ...</span></span>
+<span class="line"><span>----------+------+-----------+------------+-----+-----------+---------+----</span></span>
+<span class="line"><span> app      | app  |       200 |          0 | ... |        11 |      19 | ...</span></span></code></pre>
+<p><code>cl_waiting</code> > 0 for sustained periods means the server pool is too small or transactions are too long.</p>13:T473,<p>During a marketing launch, an API's CPU rose and the autoscaler grew it from 12 to 60 pods. Each pod's pool was configured with 20 connections, opened eagerly at startup. Within a minute the database hit <code>max_connections = 500</code>, new pods logged <code>FATAL: sorry, too many clients already</code>, failed their readiness checks and were restarted — reconnecting again.</p>
+<p><strong>What happened:</strong> <code>60 × 20 = 1,200</code> potential connections against a limit of 500, with every new pod opening its full pool at once. The database itself had spare capacity; it was rejecting connections, not running out of CPU.</p>
+<p><strong>The fix:</strong></p>
+<ol>
+<li>Put PgBouncer (transaction mode, <code>default_pool_size = 40</code>) between the pods and the database.</li>
+<li>Cut per-pod pools to 5, with lazy creation and a 2 s acquire timeout.</li>
+<li>Move two places that used session <code>SET search_path</code> to <code>SET LOCAL</code> inside the transaction, since transaction pooling doesn't preserve session state.</li>
+<li>Alert on connection count at 80% of <code>max_connections</code>.</li>
+</ol>c:[["children",{"s":"__PAGE__","h":160,"d":{"r":["$","$2","c",{"children":[["$","$Lf",null,{"lesson":{"meta":{"id":"connection-pooling","title":"Connection pooling","summary":"Why PostgreSQL connections are expensive, how PgBouncer's modes trade features for scale, and how to size a pool without guessing.","minutes":5,"level":"intermediate","trackId":"databases","trackTitle":"Database Internals","moduleId":"db-operating-postgres","moduleTitle":"Running PostgreSQL","order":14,"concepts":[{"id":"pg-connection-cost","name":"Cost of a PostgreSQL connection"},{"id":"pgbouncer-pool-modes","name":"PgBouncer pooling modes"},{"id":"db-pool-sizing","name":"Pool sizing"},{"id":"serverless-db-connections","name":"Serverless connection pitfalls"}],"questionCount":4},"concepts":[{"id":"pg-connection-cost","name":"Cost of a PostgreSQL connection","summary":"Each PostgreSQL connection is a separate OS process with its own memory, and opening one costs several network round trips."},{"id":"pgbouncer-pool-modes","name":"PgBouncer pooling modes","summary":"Session, transaction and statement modes decide how long a client keeps a server connection."},{"id":"db-pool-sizing","name":"Pool sizing","summary":"Size pools from the concurrency the database can actually execute, not from the number of clients."},{"id":"serverless-db-connections","name":"Serverless connection pitfalls","summary":"Every function instance holds its own connections, so scale-out multiplies connections faster than the database can accept them."}],"html":{"intro":"<p>A <strong>connection pool</strong> keeps a set of open database connections and lends them to requests, so each request doesn't pay to open and close its own. In PostgreSQL this matters more than in most databases: every connection is a <strong>separate server process</strong>, and opening one involves TCP, usually TLS, authentication and a process fork.</p>\n<p>Pools exist at two layers: inside each application process (HikariCP, <code>pgxpool</code>, node-postgres <code>Pool</code>), and as a separate proxy such as <strong>PgBouncer</strong> that many application instances share. Large deployments typically need both.</p>","why":"<p>\"FATAL: sorry, too many clients already\" during a traffic spike or autoscaling event is one of the most common PostgreSQL outages, and it is almost always a pooling problem rather than a capacity problem.</p>\n<p>The counter-intuitive part: a database with <strong>fewer</strong> active connections often has <strong>higher</strong> throughput and lower latency. Knowing why lets you size pools deliberately instead of raising <code>max_connections</code> until something else breaks.</p>","explanation":"$10","deepDives":[{"title":"Why fewer connections can be faster","html":"$11"}],"example":{"title":"Sizing pools for a real service","html":"$12"},"scenario":{"title":"The autoscaler that took down the database","html":"$13"}},"misconceptions":[{"myth":"More connections in the pool means more database throughput.","reality":"Throughput is bounded by the server's cores and I/O. Beyond that, extra active connections add contention and latency."},{"myth":"PgBouncer in transaction mode is transparent to the application.","reality":"Session state doesn't survive between transactions: session `SET`, advisory locks, `LISTEN` and temp tables can behave unexpectedly."},{"myth":"Idle PostgreSQL connections are free.","reality":"Each one is a server process holding memory, and it counts against `max_connections`."}],"questions":[{"id":"connection-pooling-q1","type":"mcq","conceptId":"pgbouncer-pool-modes","prompt":"Your app uses `SET search_path = tenant_42` once after connecting, then runs queries. What breaks behind PgBouncer in transaction mode?","options":[{"text":"Nothing — PgBouncer replays session settings on each server connection.","explanation":"PgBouncer only tracks a small set of startup parameters. An arbitrary `SET` after connecting is not replayed."},{"text":"The connection is rejected because `SET` is not allowed in transaction mode.","explanation":"`SET` is allowed; it just affects whichever server connection ran it, which is then shared."},{"text":"Only prepared statements break; `SET` works normally.","explanation":"Prepared statements had their own problems in transaction mode, but session `SET` is affected too."},{"text":"Later transactions may run on a server connection with a different tenant's `search_path`.","explanation":"Correct. The `SET` stays on the server connection that ran it, which other clients then use. Use `SET LOCAL` inside each transaction."}],"answer":3},{"id":"connection-pooling-q2","type":"scenario","conceptId":"db-pool-sizing","prompt":"A service does 800 requests/s; each holds a database connection for 25 ms. It runs on 8 instances. Roughly how large should each instance's pool be?","options":[{"text":"About 5–8 per instance","explanation":"Correct. 800 × 0.025 = 20 busy connections in total, about 2.5 per instance; 2–3× headroom gives roughly 5–8."},{"text":"About 100 per instance, one per concurrent request the instance might accept","explanation":"That's 800 connections — mostly idle, and enough to exceed `max_connections` and cause contention when busy."},{"text":"1 per instance","explanation":"Too small: 2.5 connections' worth of work per instance would queue constantly and add latency."},{"text":"Equal to the database's `max_connections` divided by 2","explanation":"Pool size should come from the workload, not from the server's limit; this ignores the number of instances entirely."}],"answer":0},{"id":"connection-pooling-q3","type":"truefalse","conceptId":"pg-connection-cost","prompt":"In PostgreSQL, each client connection is served by its own operating-system process.","answer":true,"explanation":"True. The postmaster forks a backend process per connection, which is why connection setup and idle connections are relatively expensive."},{"id":"connection-pooling-q4","type":"short","conceptId":"serverless-db-connections","prompt":"Why do serverless functions connecting directly to PostgreSQL often exhaust connections, and what is the usual fix?","reference":"Each function instance keeps its own connections, and the platform can create hundreds of instances quickly, so connections scale with instance count instead of with the work the database can do. Idle or frozen instances also keep connections open. The usual fix is a tiny per-instance pool plus an external pooler such as PgBouncer or RDS Proxy that multiplexes them onto a few server connections.","keyPoints":["Connections multiply with instance count","Scale-out opens many at once (connection storm)","Idle/frozen instances hold connections","External pooler multiplexes onto few server connections"]}],"takeaways":["Each PostgreSQL connection is a forked process; opening one costs several round trips and idle ones still use memory.","Size pools from work: busy connections ≈ request rate × time each request holds a connection, plus headroom.","Keep active database connections near what the cores can run; queue in the app, not in the database.","PgBouncer transaction mode gives the most multiplexing but drops session state — use `SET LOCAL` and avoid session features.","Serverless and autoscaled fleets need small per-instance pools and an external pooler."],"prev":{"id":"mvcc","title":"MVCC in PostgreSQL","summary":"Why an UPDATE in PostgreSQL writes a new row, how snapshots decide which version you see, and why vacuum and long transactions decide your table's size.","minutes":6,"level":"intermediate","trackId":"databases","trackTitle":"Database Internals","moduleId":"db-transactions-concurrency","moduleTitle":"Transactions and concurrency","order":13,"concepts":[{"id":"mvcc-tuple-versions","name":"Tuple versions"},{"id":"mvcc-snapshot-visibility","name":"Snapshot visibility"},{"id":"pg-vacuum","name":"Vacuum"},{"id":"pg-table-bloat","name":"Table bloat"}],"questionCount":4},"next":{"id":"dns-resolution","title":"DNS resolution","summary":"How a hostname becomes an IP address: stub and recursive resolvers, root, TLD and authoritative servers, and the caches and TTLs in between.","minutes":5,"level":"foundation","trackId":"networking","trackTitle":"Computer Networking","moduleId":"net-foundations","moduleTitle":"Foundations: names, addresses and transport","order":15,"concepts":[{"id":"dns-recursive-resolution","name":"Recursive resolution"},{"id":"dns-caching-ttl","name":"DNS caching and TTL"},{"id":"dns-record-types","name":"DNS record types"}],"questionCount":4}}}],["$L14","$L15"],"$L16"]}],"p":"$@17","v":null,"s":"$9"}}]]
+a:[["children",{"s":{"n":"lessonId","t":"d","k":"connection-pooling","s":[]},"h":131168,"d":{"r":["$","$2","c",{"children":[null,["$","$L5",null,{"parallelRouterKey":"children","template":["$","$L6",null,{}]}]]}],"p":"$@b","v":"$8","s":"$9"},"c":"$Qc"}]]
+1:[["children",{"s":"lesson","h":262208,"d":{"r":["$","$2","c",{"children":[null,["$","$L5",null,{"parallelRouterKey":"children","template":["$","$L6",null,{}]}]]}],"p":"$@7","v":"$8","s":"$9"},"c":"$Qa"}]]
+0:{"t":{"t":{"s":"","h":262160,"c":"$Q1"},"h":{"r":["$","$2","h",{"children":[null,["$","$L19",null,{"children":[["$","meta","0",{"charSet":"utf-8"}],["$","meta","1",{"name":"viewport","content":"width=device-width, initial-scale=1, viewport-fit=cover"}],["$","meta","2",{"name":"theme-color","content":"#fafaf9"}]]}],["$","$L1b",null,{"children":[["$","div",null,{"hidden":true,"children":["$","$1c",null,{"name":"Next.Metadata","children":[["$","title","0",{"children":"Connection pooling · Interval"}],["$","meta","1",{"name":"description","content":"Why PostgreSQL connections are expensive, how PgBouncer's modes trade features for scale, and how to size a pool without guessing."}],["$","meta","2",{"name":"application-name","content":"Interval"}],["$","link","3",{"rel":"manifest","href":"/interval/manifest.webmanifest"}],["$","meta","4",{"name":"mobile-web-app-capable","content":"yes"}],["$","meta","5",{"name":"apple-mobile-web-app-title","content":"Interval"}],["$","meta","6",{"name":"apple-mobile-web-app-status-bar-style","content":"default"}],["$","link","7",{"rel":"icon","href":"/interval/icons/icon.svg","type":"image/svg+xml"}],["$","link","8",{"rel":"apple-touch-icon","href":"/interval/icons/apple-touch-icon.png"}],["$","$L1d","9",{}]]}]}],null]}],["$","meta",null,{"name":"next-size-adjust","content":""}]]}],"p":"$@1e","v":null,"s":"$9"}},"u":"$@1f","b":"a2mI1l0v3YWsVSEoQni3t"}
+20:I[97367,["$3","$4"],"OutletBoundary"]
+14:["$","script","script-0",{"src":"/interval/_next/static/chunks/2l-lq_3vfuv0m.js","async":true}]
+15:["$","script","script-1",{"src":"/interval/_next/static/chunks/0k2j9oqjeowls.js","async":true}]
+16:["$","$L20",null,{"children":["$","$1c",null,{"name":"Next.MetadataOutlet","children":"$@21"}]}]
+1f:true
+9:300
+21:null
+9:C
+b:"$undefined"
+7:"$undefined"
+1e:"$undefined"
+17:"$undefined"

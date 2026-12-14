@@ -1,0 +1,171 @@
+2:"$Sreact.fragment"
+3:"/interval/_next/static/chunks/0mldxys0qykzt.js"
+4:"/interval/_next/static/chunks/2dwtzskjcm7ts.js"
+5:I[39756,["$3","$4"],"default"]
+6:I[37457,["$3","$4"],"default"]
+d:"/interval/_next/static/chunks/2l-lq_3vfuv0m.js"
+e:"/interval/_next/static/chunks/0k2j9oqjeowls.js"
+f:I[81493,["$3","$4","$d","$e"],"LessonReader"]
+16:"ViewportBoundary"
+17:I[97367,["$3","$4"],"$16"]
+18:"MetadataBoundary"
+19:I[97367,["$3","$4"],"$18"]
+1a:"$Sreact.suspense"
+1b:I[27201,["$3","$4"],"IconMark"]
+8:X
+8:C
+9:X
+10:T1987,<h3>Requirements</h3>
+<p><strong>Functional:</strong> create a short link for a URL (optionally with a custom alias and expiry); redirect a short code to its URL; basic click counts.</p>
+<p><strong>Non-functional:</strong> redirects are fast (p99 under ~50 ms server-side) and highly available — a broken short link in a printed ad can't be fixed; codes are unique forever; links are not easily enumerable.</p>
+<h3>Estimates</h3>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span>New links:   100M/month ≈ 100M / 2.6M s ≈ 40 writes/s</span></span>
+<span class="line"><span>Redirects:   100:1 read ratio ≈ 4,000/s average, ~10–20k/s peak</span></span>
+<span class="line"><span>Storage:     100M × 12 × 5 years = 6B links × ~500 B ≈ 3 TB</span></span></code></pre>
+<p>Writes are trivial, storage is modest, and the redirect path is what needs to be fast.</p>
+<h3>Generating short codes</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Approach</th>
+<th>How</th>
+<th>Pros</th>
+<th>Cons</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Counter + base62</td>
+<td>Unique integer → base62 string</td>
+<td>No collisions, shortest codes</td>
+<td>Sequential codes are enumerable; needs coordinated counter</td>
+</tr>
+<tr>
+<td>Random code</td>
+<td>7 random base62 chars, insert with unique constraint, retry on conflict</td>
+<td>Not guessable, no coordination</td>
+<td>Rare retries; check gets slower as space fills</td>
+</tr>
+<tr>
+<td>Hash of URL</td>
+<td>First 7 chars of base62(SHA-256(url))</td>
+<td>Same URL → same code (dedupe)</td>
+<td>Collisions still must be handled; dedupe is often unwanted</td>
+</tr>
+<tr>
+<td>Snowflake-style ID</td>
+<td>64-bit time + machine + sequence → base62</td>
+<td>No central coordination</td>
+<td>~11 characters; roughly time-ordered</td>
+</tr>
+</tbody>
+</table></div>
+<p>Key space: 62^6 ≈ 57 billion and 62^7 ≈ 3.5 trillion. For 6B links, 7 random characters leaves the space under 0.2% full, so conflicts on insert are rare and a retry loop handles them.</p>
+<p>A counter avoids collisions but needs coordination. The usual trick is <strong>range allocation</strong>: each app server reserves a block of 10,000 IDs from a database sequence and hands them out locally, so the central counter is touched once per 10,000 links. If you use counters, shuffle or encrypt the integer before encoding so codes aren't sequential.</p>
+<h3>Storage</h3>
+<p>The access pattern is a single-key lookup, so any store with a primary-key lookup works: PostgreSQL with <code>code</code> as the primary key is fine at 3 TB with replicas (partitioning helps maintenance at that size), or a key-value store such as DynamoDB or Cassandra if you want horizontal scaling built in.</p>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">CREATE</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> TABLE</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> links</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> (</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">  code        </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">text</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> PRIMARY KEY</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">,</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">  long_url    </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">text</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> NOT NULL</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">,</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">  owner_id    </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">bigint</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">,</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">  created_at  </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">timestamptz</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> NOT NULL</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> DEFAULT</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> now</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(),</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">  expires_at  </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">timestamptz</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">);</span></span></code></pre>
+<h3>The redirect path</h3>
+<figure class="mermaid-figure" data-mermaid="graph LR
+  U[&#x22;Browser&#x22;] --> CDN[&#x22;CDN / edge&#x22;]
+  CDN --> API[&#x22;Redirect service&#x22;]
+  API --> C[&#x22;Redis cache&#x22;]
+  API --> DB[&#x22;Links DB (replicas)&#x22;]
+  API --> Q[&#x22;Click event queue&#x22;]
+"><pre class="mermaid-source">graph LR
+  U["Browser"] --> CDN["CDN / edge"]
+  CDN --> API["Redirect service"]
+  API --> C["Redis cache"]
+  API --> DB["Links DB (replicas)"]
+  API --> Q["Click event queue"]
+</pre></figure>
+<p>Link popularity is heavily skewed, so a cache of code → URL with LRU eviction absorbs most reads. Click counting goes to a queue and is aggregated asynchronously — never a synchronous <code>UPDATE ... SET clicks = clicks + 1</code> on the hot path.</p>
+<h3>301 vs 302</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th></th>
+<th>301 Moved Permanently</th>
+<th>302 Found / 307 Temporary Redirect</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Browser caching</td>
+<td>Cached, potentially indefinitely, unless headers limit it</td>
+<td>Not cached by default</td>
+</tr>
+<tr>
+<td>Server load</td>
+<td>Lower: repeat visits skip you</td>
+<td>Every click hits you</td>
+</tr>
+<tr>
+<td>Analytics</td>
+<td>Repeat clicks invisible</td>
+<td>Every click counted</td>
+</tr>
+<tr>
+<td>Changing destination</td>
+<td>Users with cached redirect keep the old one</td>
+<td>Takes effect immediately</td>
+</tr>
+</tbody>
+</table></div>
+<p>Most commercial shorteners favour 302 (or 301 with short <code>Cache-Control</code>) because analytics and editable destinations are the product.</p>11:T3314,<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">const</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> ALPHABET</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">export</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> function</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> toBase62</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">n</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">:</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> bigint</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">)</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">:</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> string</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> {</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">  if</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> (n </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">===</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 0</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">n</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">) </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">return</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "0"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">  let</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> out </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> ""</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">  while</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> (n </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">></span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 0</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">n</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">) {</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    out </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> ALPHABET</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">[</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">Number</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(n </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">%</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 62</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">n</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">)] </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">+</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> out;</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    n </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">/=</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 62</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">n</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">  }</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">  return</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> out;</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">}</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">toBase62</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">125</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">n</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">);            </span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">// "21"  (2 × 62 + 1)</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">toBase62</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">3_521_614_606_207</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">n</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">); </span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">// "ZZZZZZZ" — the largest 7-char code (62^7 − 1)</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">// Random codes: rely on the primary key to detect collisions.</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">import</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> { randomInt } </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">from</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "node:crypto"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">function</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> randomCode</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">len</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 7</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">)</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">:</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> string</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> {</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">  let</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> s </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> ""</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">  for</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> (</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">let</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> i </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 0</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">; i </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">&#x3C;</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> len; i</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">++</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">) s </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">+=</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> ALPHABET</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">[</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">randomInt</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">62</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">)];</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">  return</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> s;</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">}</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">export</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> async</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> function</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> createLink</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">longUrl</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">:</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> string</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">)</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">:</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> Promise</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">&#x3C;</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">string</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">> {</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">  for</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> (</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">let</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> attempt </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 0</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">; attempt </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">&#x3C;</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 5</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">; attempt</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">++</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">) {</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">    const</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> code</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> randomCode</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">();</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">    const</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> res</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> await</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> db.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">query</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span></span>
+<span class="line"><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">      "INSERT INTO links (code, long_url) VALUES ($1, $2) ON CONFLICT (code) DO NOTHING"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">,</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">      [code, longUrl],</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    );</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">    if</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> (res.rowCount </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">===</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 1</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">) </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">return</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> code;</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">  }</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">  throw</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> new</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> Error</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"could not allocate a unique code"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">);</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">}</span></span></code></pre>
+<p>Using <code>ON CONFLICT DO NOTHING</code> makes the database the arbiter of uniqueness — no "check then insert" race between two servers picking the same code.</p>c:[["children",{"s":"__PAGE__","h":160,"d":{"r":["$","$2","c",{"children":[["$","$Lf",null,{"lesson":{"meta":{"id":"design-url-shortener","title":"Design a URL shortener","summary":"A compact end-to-end design: requirements, estimates, how to generate short codes, where to store them, caching the redirect path, and 301 vs 302.","minutes":6,"level":"intermediate","trackId":"system-design","trackTitle":"System Design","moduleId":"sd-case-studies","moduleTitle":"Design case studies","order":28,"concepts":[{"id":"sd-url-id-generation","name":"Short code generation"},{"id":"sd-base62-keyspace","name":"Base62 key space"},{"id":"sd-http-redirect-301-302","name":"301 vs 302 redirects"}],"questionCount":4},"concepts":[{"id":"sd-url-id-generation","name":"Short code generation","summary":"Producing short, unique codes via a counter encoded in base62, random codes with collision checks, or truncated hashes."},{"id":"sd-base62-keyspace","name":"Base62 key space","summary":"With 62 characters (a–z, A–Z, 0–9), n characters give 62^n codes: about 57 billion for 6 and 3.5 trillion for 7."},{"id":"sd-http-redirect-301-302","name":"301 vs 302 redirects","summary":"301 is permanent and cacheable by browsers, cutting load but hiding later clicks; 302 is temporary, so every click reaches the server."}],"html":{"intro":"<p>A URL shortener maps a long URL to a short code — <code>sho.rt/aZ3k9Qx</code> — and redirects anyone who visits the code to the original URL. It looks trivial, and the core <em>is</em> small: a key-value mapping from code to URL with a very hot read path.</p>\n<p>The interesting decisions are how to <strong>generate codes</strong> that are short, unique and not guessable when they shouldn't be; how to make <strong>redirects fast</strong> when reads outnumber writes by 100:1 or more; and whether to answer with a <strong>301 or 302</strong>, which decides whether you see every click or the browser stops asking.</p>","why":"<p>This is a compact exercise in nearly every system-design fundamental: estimation, ID generation, key-value storage, caching a read-heavy path, and HTTP semantics with real business consequences. The same \"generate a short unique ID and look it up fast\" problem appears in invite links, share links, order references and short-lived tokens.</p>","explanation":"$10","deepDives":[{"title":"Abuse, expiry and custom aliases","html":"<p>Public shorteners are attractive to spammers and phishers because they hide the destination.</p>\n<ul>\n<li><strong>Abuse:</strong> check new URLs against a malicious-URL list (e.g. Google Safe Browsing), rate-limit creation per account and IP, and support takedown: a disabled code returns 410 Gone or a warning page.</li>\n<li><strong>Expiry:</strong> store <code>expires_at</code>, check it on redirect, and clean up lazily or with a periodic job. Decide whether expired codes may ever be reused — reusing them can send old links to new, unrelated destinations, so most services never reuse.</li>\n<li><strong>Custom aliases:</strong> they share the same namespace as generated codes. Insert with the unique constraint and return a conflict if taken, and reserve words such as <code>api</code>, <code>login</code> and <code>admin</code>.</li>\n</ul>"}],"example":{"title":"Base62 encoding and a random-code insert loop","html":"$11"},"scenario":{"title":"The QR code that couldn't be changed","html":"<p>A company printed 200,000 flyers with a QR code pointing at a short link. Their shortener served <strong>301</strong> responses with no <code>Cache-Control</code> header, chosen early on \"to reduce load\".</p>\n<p>Two weeks later the landing page moved and marketing updated the link's destination. New visitors were fine, but many people who had scanned the code before kept landing on the old, now-404 page: their browsers had cached the permanent redirect and never asked the shortener again. Click analytics also showed far fewer visits than the campaign tracker on the landing page.</p>\n<p><strong>Decision:</strong> switch editable links to <strong>302</strong> responses with <code>Cache-Control: private, max-age=0</code>. Redirect traffic rose noticeably, which was absorbed by the Redis cache in front of the database and a CDN caching responses for a few seconds at most. Links explicitly marked immutable still use 301 with a bounded <code>max-age</code>.</p>"}},"misconceptions":[{"myth":"Hashing the URL and taking the first 7 characters gives unique codes.","reality":"Truncated hashes collide, and by the birthday bound collisions appear long before the key space is full. You still need a uniqueness check and a fallback."},{"myth":"A 301 is always better for a shortener because it reduces server load.","reality":"Browsers may cache a 301 indefinitely, so you lose repeat-click analytics and the ability to change the destination for those users."},{"myth":"Sequential IDs encoded in base62 are fine because they look random.","reality":"Base62 of a counter is still sequential; anyone can enumerate neighbouring codes and discover private links. Use random codes or permute the integer first."}],"questions":[{"id":"design-url-shortener-q1","type":"mcq","conceptId":"sd-base62-keyspace","prompt":"You expect about 10 billion links over the service's lifetime and want collisions on random codes to stay rare. What is the shortest sensible base62 code length?","options":[{"text":"6 characters","explanation":"62^6 ≈ 57 billion, so 10B links would fill about 18% of the space — retries become common and the space is uncomfortably tight."},{"text":"5 characters","explanation":"62^5 ≈ 916 million — fewer codes than links."},{"text":"10 characters","explanation":"This works, but it is longer than necessary; shortness is the product."},{"text":"7 characters","explanation":"Correct. 62^7 ≈ 3.5 trillion, so 10B links occupy under 0.3% of the space and insert conflicts are rare."}],"answer":3},{"id":"design-url-shortener-q2","type":"scenario","conceptId":"sd-url-id-generation","prompt":"Links are created by 20 app servers. You want guaranteed-unique codes without a database round trip per link, and codes must not be guessable. Which approach fits best?","options":[{"text":"Each server reserves blocks of IDs from a central sequence, permutes each ID with a keyed bijection, then base62-encodes it.","explanation":"Correct. Range allocation removes per-link coordination, and the keyed permutation keeps codes unique while making them non-sequential."},{"text":"Use the first 7 characters of an MD5 hash of the long URL.","explanation":"Collisions are possible and must be checked against the database, and identical URLs map to the same code, which may leak information."},{"text":"Use a single database auto-increment column, base62-encoded.","explanation":"Unique, but needs a round trip per link and the codes are sequential and enumerable."},{"text":"Use the current Unix timestamp in milliseconds, base62-encoded.","explanation":"Two servers can create links in the same millisecond and collide; timestamps are also guessable."}],"answer":0},{"id":"design-url-shortener-q3","type":"truefalse","conceptId":"sd-http-redirect-301-302","prompt":"If a shortener returns 302 instead of 301, browsers will contact the shortener on every visit by default, so every click can be counted.","answer":true,"explanation":"True. A 302 is temporary and not cached by default, so each visit reaches the server (unless explicit caching headers say otherwise)."},{"id":"design-url-shortener-q4","type":"short","conceptId":"sd-url-id-generation","prompt":"Why should click counting not be done with a synchronous `UPDATE links SET clicks = clicks + 1` on each redirect?","reference":"It turns every read into a database write on the hottest path, adding latency and write load the cache can't absorb. Popular links also create a hot row with lock contention. Publishing click events to a queue and aggregating them asynchronously keeps redirects fast and lets analytics scale separately.","keyPoints":["Adds a write to every redirect","Hot rows cause lock contention","Defeats the cache on the read path","Use an async event queue and aggregate"]}],"takeaways":["A URL shortener is a key-value lookup with a very read-heavy, latency-sensitive redirect path.","Seven base62 characters give about 3.5 trillion codes — plenty for billions of links.","Generate codes with random values plus a unique constraint, or a range-allocated counter that is permuted so codes aren't sequential.","Cache code-to-URL mappings and send click events to a queue instead of writing on every redirect.","301 saves load but hides repeat clicks and freezes the destination in browsers; 302 keeps control and analytics."],"prev":{"id":"rate-limiting","title":"Rate limiting","summary":"Token bucket, leaky bucket and window counters, how to enforce a limit across many servers with Redis, and how to tell clients to back off.","minutes":6,"level":"intermediate","trackId":"system-design","trackTitle":"System Design","moduleId":"sd-building-blocks","moduleTitle":"Building blocks","order":27,"concepts":[{"id":"sd-token-bucket","name":"Token bucket"},{"id":"sd-leaky-bucket","name":"Leaky bucket"},{"id":"sd-window-rate-limits","name":"Fixed and sliding windows"},{"id":"sd-distributed-rate-limiting","name":"Distributed rate limiting"}],"questionCount":4},"next":{"id":"design-webhook-delivery","title":"Design a webhook delivery system","summary":"Deliver events to thousands of customer endpoints reliably: queue-based delivery, retries with backoff, HMAC signatures, receiver idempotency, isolation and replay.","minutes":6,"level":"advanced","trackId":"system-design","trackTitle":"System Design","moduleId":"sd-case-studies","moduleTitle":"Design case studies","order":29,"concepts":[{"id":"sd-webhook-queue-delivery","name":"Queue-based webhook delivery"},{"id":"sd-webhook-hmac-signing","name":"HMAC webhook signing"},{"id":"sd-webhook-receiver-idempotency","name":"Receiver-side idempotency"},{"id":"sd-webhook-endpoint-isolation","name":"Per-endpoint isolation"}],"questionCount":4}}}],["$L12","$L13"],"$L14"]}],"p":"$@15","v":null,"s":"$9"}}]]
+a:[["children",{"s":{"n":"lessonId","t":"d","k":"design-url-shortener","s":[]},"h":131168,"d":{"r":["$","$2","c",{"children":[null,["$","$L5",null,{"parallelRouterKey":"children","template":["$","$L6",null,{}]}]]}],"p":"$@b","v":"$8","s":"$9"},"c":"$Qc"}]]
+1:[["children",{"s":"lesson","h":262208,"d":{"r":["$","$2","c",{"children":[null,["$","$L5",null,{"parallelRouterKey":"children","template":["$","$L6",null,{}]}]]}],"p":"$@7","v":"$8","s":"$9"},"c":"$Qa"}]]
+0:{"t":{"t":{"s":"","h":262160,"c":"$Q1"},"h":{"r":["$","$2","h",{"children":[null,["$","$L17",null,{"children":[["$","meta","0",{"charSet":"utf-8"}],["$","meta","1",{"name":"viewport","content":"width=device-width, initial-scale=1, viewport-fit=cover"}],["$","meta","2",{"name":"theme-color","content":"#fafaf9"}]]}],["$","$L19",null,{"children":[["$","div",null,{"hidden":true,"children":["$","$1a",null,{"name":"Next.Metadata","children":[["$","title","0",{"children":"Design a URL shortener · Interval"}],["$","meta","1",{"name":"description","content":"A compact end-to-end design: requirements, estimates, how to generate short codes, where to store them, caching the redirect path, and 301 vs 302."}],["$","meta","2",{"name":"application-name","content":"Interval"}],["$","link","3",{"rel":"manifest","href":"/interval/manifest.webmanifest"}],["$","meta","4",{"name":"mobile-web-app-capable","content":"yes"}],["$","meta","5",{"name":"apple-mobile-web-app-title","content":"Interval"}],["$","meta","6",{"name":"apple-mobile-web-app-status-bar-style","content":"default"}],["$","link","7",{"rel":"icon","href":"/interval/icons/icon.svg","type":"image/svg+xml"}],["$","link","8",{"rel":"apple-touch-icon","href":"/interval/icons/apple-touch-icon.png"}],["$","$L1b","9",{}]]}]}],null]}],["$","meta",null,{"name":"next-size-adjust","content":""}]]}],"p":"$@1c","v":null,"s":"$9"}},"u":"$@1d","b":"a2mI1l0v3YWsVSEoQni3t"}
+1e:I[97367,["$3","$4"],"OutletBoundary"]
+12:["$","script","script-0",{"src":"/interval/_next/static/chunks/2l-lq_3vfuv0m.js","async":true}]
+13:["$","script","script-1",{"src":"/interval/_next/static/chunks/0k2j9oqjeowls.js","async":true}]
+14:["$","$L1e",null,{"children":["$","$1a",null,{"name":"Next.MetadataOutlet","children":"$@1f"}]}]
+1d:true
+9:300
+1f:null
+9:C
+b:"$undefined"
+7:"$undefined"
+1c:"$undefined"
+15:"$undefined"

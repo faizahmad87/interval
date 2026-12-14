@@ -1,0 +1,138 @@
+2:"$Sreact.fragment"
+3:"/interval/_next/static/chunks/0mldxys0qykzt.js"
+4:"/interval/_next/static/chunks/2dwtzskjcm7ts.js"
+5:I[39756,["$3","$4"],"default"]
+6:I[37457,["$3","$4"],"default"]
+d:"/interval/_next/static/chunks/2l-lq_3vfuv0m.js"
+e:"/interval/_next/static/chunks/0k2j9oqjeowls.js"
+f:I[81493,["$3","$4","$d","$e"],"LessonReader"]
+18:"ViewportBoundary"
+19:I[97367,["$3","$4"],"$18"]
+1a:"MetadataBoundary"
+1b:I[97367,["$3","$4"],"$1a"]
+1c:"$Sreact.suspense"
+1d:I[27201,["$3","$4"],"IconMark"]
+8:X
+8:C
+9:X
+10:T124e,<h3>The TLS 1.3 handshake</h3>
+<figure class="mermaid-figure" data-mermaid="sequenceDiagram
+  participant C as Client
+  participant S as Server
+  C->>S: ClientHello (key share, SNI, ALPN, cipher suites)
+  S->>C: ServerHello (key share)
+  S->>C: Certificate, CertificateVerify, Finished (encrypted)
+  C->>S: Finished (encrypted)
+  C->>S: HTTP request (encrypted)
+"><pre class="mermaid-source">sequenceDiagram
+  participant C as Client
+  participant S as Server
+  C->>S: ClientHello (key share, SNI, ALPN, cipher suites)
+  S->>C: ServerHello (key share)
+  S->>C: Certificate, CertificateVerify, Finished (encrypted)
+  C->>S: Finished (encrypted)
+  C->>S: HTTP request (encrypted)
+</pre></figure>
+<ol>
+<li><strong>ClientHello</strong> — supported cipher suites, an ephemeral <strong>key share</strong> (typically X25519), the hostname it wants (<strong>SNI</strong>), and the application protocols it speaks (<strong>ALPN</strong>: <code>h2</code>, <code>http/1.1</code>).</li>
+<li><strong>ServerHello</strong> — the chosen suite and the server's key share. Both sides can now compute a shared secret (ECDHE) and derive handshake keys; <strong>everything after this is encrypted</strong>.</li>
+<li>The server sends its <strong>certificate chain</strong>, a <strong>CertificateVerify</strong> — a signature over the handshake transcript using the certificate's private key, proving it owns the certificate — and <strong>Finished</strong>, a MAC over the transcript proving nothing was tampered with.</li>
+<li>The client validates the chain and signature, sends its own <strong>Finished</strong>, and can immediately send the HTTP request.</li>
+</ol>
+<p>Total: <strong>one round trip</strong> before application data. TLS 1.2 needed two.</p>
+<h3>Forward secrecy</h3>
+<p>The traffic keys come from the ephemeral key shares, which are discarded after the handshake. The certificate's long-term private key is only used to <em>sign</em>. So if that private key leaks next year, an attacker who recorded today's traffic still can't decrypt it. TLS 1.3 removed the older RSA key exchange that lacked this property.</p>
+<h3>Certificates and the chain of trust</h3>
+<p>An X.509 certificate binds a <strong>public key</strong> to <strong>names</strong> (in the Subject Alternative Name, SAN, extension), with a validity period, signed by an issuer.</p>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span>Root CA            (self-signed; pre-installed in the OS/browser trust store)</span></span>
+<span class="line"><span>  └─ Intermediate  (signed by the root; kept online to issue certificates)</span></span>
+<span class="line"><span>       └─ Leaf: api.example.com   (signed by the intermediate)</span></span></code></pre>
+<p>The server sends the <strong>leaf plus intermediates</strong>; the client supplies the root from its own trust store. The client checks:</p>
+<ul>
+<li>each signature in the chain, up to a trusted root,</li>
+<li>validity dates on every certificate,</li>
+<li>that the hostname it connected to matches a SAN entry (the old Common Name field is ignored by modern clients),</li>
+<li>key usage constraints, and — inconsistently across clients — revocation.</li>
+</ul>
+<p>Roots sign intermediates rather than leaves so that root keys can be kept offline.</p>
+<h3>What's encrypted and what isn't</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Visible to someone on the path</th>
+<th>Encrypted</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Client and server IP addresses and ports</td>
+<td>URL path and query string</td>
+</tr>
+<tr>
+<td>SNI hostname in the ClientHello (unless ECH)</td>
+<td>Method, headers, cookies, <code>Authorization</code></td>
+</tr>
+<tr>
+<td>ALPN values offered</td>
+<td>Request and response bodies</td>
+</tr>
+<tr>
+<td>Timing, packet sizes, total volume</td>
+<td>Status code</td>
+</tr>
+<tr>
+<td>DNS lookups, unless using DoH/DoT</td>
+<td>Server certificate (in TLS 1.3)</td>
+</tr>
+</tbody>
+</table></div>
+<p>So an observer can tell you visited <code>bank.example</code> and roughly how much data moved, but not which page or what you sent. <strong>Encrypted Client Hello (ECH)</strong> encrypts the SNI too, but it requires support on both ends and is not yet universal.</p>
+<h3>Where TLS terminates</h3>
+<p>TLS protects the hop between its two endpoints. If a load balancer or CDN terminates TLS, it sees plaintext, and the hop behind it is protected only if you re-encrypt. For service-to-service authentication, <strong>mutual TLS (mTLS)</strong> has the client present a certificate too.</p>11:T45d,<p>After a full handshake, the server can give the client a <strong>session ticket</strong> (a pre-shared key, PSK). On the next connection, the client offers it in the ClientHello and the server can skip sending and verifying certificates. With a fresh key share alongside the PSK, forward secrecy is preserved.</p>
+<p>TLS 1.3 also allows <strong>0-RTT early data</strong>: the client sends the HTTP request <em>in the first flight</em>, encrypted under keys derived from the PSK, without waiting for any response. That saves a full round trip, but early data has a sharp edge: <strong>it can be replayed</strong>. An attacker who captures the first flight can resend it, and the server may process the request twice.</p>
+<p>So servers and CDNs that enable 0-RTT typically accept it only for idempotent requests (e.g. <code>GET</code> without side effects), and can signal the risk to the origin with the <code>Early-Data: 1</code> header (RFC 8470); the origin can reply <code>425 Too Early</code> to force a retry after the full handshake. Never let 0-RTT carry a payment or a state-changing <code>POST</code>.</p>12:T1535,<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">$</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> openssl</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> s_client</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -connect</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> api.example.com:443</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -servername</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> api.example.com</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> &#x3C;</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">/dev/null</span></span></code></pre>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span>CONNECTED(00000003)</span></span>
+<span class="line"><span>depth=2 C = US, O = Internet Security Research Group, CN = ISRG Root X1</span></span>
+<span class="line"><span>verify return:1</span></span>
+<span class="line"><span>depth=1 C = US, O = Let's Encrypt, CN = R11</span></span>
+<span class="line"><span>verify return:1</span></span>
+<span class="line"><span>depth=0 CN = api.example.com</span></span>
+<span class="line"><span>verify return:1</span></span>
+<span class="line"><span>---</span></span>
+<span class="line"><span>Certificate chain</span></span>
+<span class="line"><span> 0 s:CN = api.example.com</span></span>
+<span class="line"><span>   i:C = US, O = Let's Encrypt, CN = R11</span></span>
+<span class="line"><span> 1 s:C = US, O = Let's Encrypt, CN = R11</span></span>
+<span class="line"><span>   i:C = US, O = Internet Security Research Group, CN = ISRG Root X1</span></span>
+<span class="line"><span>---</span></span>
+<span class="line"><span>New, TLSv1.3, Cipher is TLS_AES_256_GCM_SHA384</span></span>
+<span class="line"><span>Verify return code: 0 (ok)</span></span></code></pre>
+<ul>
+<li><code>-servername</code> sets SNI. Without it, a server hosting many names may return a default certificate.</li>
+<li><code>s:</code> is the subject, <code>i:</code> the issuer. Each issuer should be the next certificate's subject, ending at a root in the local trust store.</li>
+<li>The server sent entries 0 and 1 — leaf and intermediate. The root comes from the client.</li>
+<li><code>Verify return code: 0 (ok)</code> means the chain validated. A missing intermediate typically shows <code>unable to get local issuer certificate</code>.</li>
+</ul>
+<p>Check the names and expiry of the leaf:</p>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">$</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> openssl</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> s_client</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -connect</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> api.example.com:443</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -servername</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> api.example.com</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> &#x3C;</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">/dev/null</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> 2></span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">/dev/null</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> \</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">    |</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> openssl</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> x509</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -noout</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -enddate</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -ext</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> subjectAltName</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">notAfter</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">Mar</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  4</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> 09:12:44</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 2027</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> GMT</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">X509v3</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> Subject</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> Alternative</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> Name:</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">    DNS:api.example.com,</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> DNS:api-eu.example.com</span></span></code></pre>13:T483,<p>After a manual certificate renewal, the public API looked fine in Chrome, but partner integrations started failing: Go clients logged <code>x509: certificate signed by unknown authority</code>, Java clients <code>PKIX path building failed</code>, and <code>curl</code> reported <code>unable to get local issuer certificate</code>.</p>
+<p><strong>What happened:</strong> the engineer installed only the leaf certificate (<code>cert.pem</code>) on the load balancer, not the full chain (<code>fullchain.pem</code>). Desktop browsers often paper over a missing intermediate — they may have it cached from other sites or fetch it via the certificate's Authority Information Access URL. Most non-browser TLS libraries do neither and fail validation.</p>
+<p><strong>The fix:</strong> deploy the leaf plus intermediate chain, then verify from a non-browser client with <code>openssl s_client</code> (the chain should show depth 0 and 1 from the server). To prevent recurrence: automate renewal with ACME (which emits the full chain), add a synthetic check that validates the chain with a strict client, and alert on certificates expiring within 14 days.</p>c:[["children",{"s":"__PAGE__","h":160,"d":{"r":["$","$2","c",{"children":[["$","$Lf",null,{"lesson":{"meta":{"id":"https-and-tls","title":"HTTPS and TLS","summary":"How the TLS 1.3 handshake agrees on keys in one round trip, how certificates prove a server's identity, and what an observer can still see.","minutes":6,"level":"intermediate","trackId":"networking","trackTitle":"Computer Networking","moduleId":"net-web-protocols","moduleTitle":"The web stack","order":18,"concepts":[{"id":"tls13-handshake","name":"TLS 1.3 handshake"},{"id":"tls-certificate-chain","name":"Certificate chain of trust"},{"id":"tls-forward-secrecy","name":"Forward secrecy"},{"id":"tls-visible-metadata","name":"What TLS does not hide"}],"questionCount":4},"concepts":[{"id":"tls13-handshake","name":"TLS 1.3 handshake","summary":"Client and server exchange ephemeral key shares and authenticate the server in a single round trip."},{"id":"tls-certificate-chain","name":"Certificate chain of trust","summary":"A server certificate is trusted because it chains through intermediates to a root CA in the client's trust store."},{"id":"tls-forward-secrecy","name":"Forward secrecy","summary":"Session keys come from ephemeral key exchange, so a later leak of the server's private key can't decrypt recorded traffic."},{"id":"tls-visible-metadata","name":"What TLS does not hide","summary":"IP addresses, ports, the SNI hostname, timing and sizes remain visible to anyone on the path."}],"html":{"intro":"<p><strong>HTTPS</strong> is HTTP sent inside a <strong>TLS</strong> connection. TLS gives you three things: <strong>confidentiality</strong> (nobody on the path can read the traffic), <strong>integrity</strong> (nobody can modify it undetected) and <strong>authentication</strong> (you're talking to the real <code>api.example.com</code>, not an impostor).</p>\n<p>In <strong>TLS 1.3</strong>, the handshake takes one round trip. Client and server each contribute an ephemeral key share and derive the same secret keys; the server proves its identity with a <strong>certificate</strong> — signed by a chain of authorities the client already trusts — and a signature made with the certificate's private key.</p>","why":"<p>TLS failures are a common class of outage: an expired certificate, a missing intermediate, a hostname mismatch, a client that doesn't trust a new CA. They appear as opaque errors like <code>x509: certificate signed by unknown authority</code>, and fixing them quickly requires knowing how validation actually works.</p>\n<p>You also need an accurate model of what TLS protects — for privacy reviews, for debugging through proxies, and for deciding where to terminate TLS in your infrastructure.</p>","explanation":"$10","deepDives":[{"title":"Session resumption and 0-RTT","html":"$11"}],"example":{"title":"Inspecting a server's chain with openssl","html":"$12"},"scenario":{"title":"Works in the browser, fails everywhere else","html":"$13"}},"misconceptions":[{"myth":"HTTPS hides which website you are visiting.","reality":"The destination IP and, unless Encrypted Client Hello is used, the SNI hostname are visible. Only the path, headers and bodies are hidden."},{"myth":"The server's certificate private key is used to encrypt the traffic.","reality":"In TLS 1.3 traffic keys come from an ephemeral key exchange. The certificate key only signs the handshake to prove identity."},{"myth":"If a certificate works in my browser, it's configured correctly.","reality":"Browsers can fill in missing intermediates from cache or by fetching them. Test with `openssl s_client` or `curl` to see what strict clients see."},{"myth":"The server should send the root certificate in its chain.","reality":"Clients must already have the root in their trust store; sending it is unnecessary. The intermediates are what must be sent."}],"questions":[{"id":"https-and-tls-q1","type":"mcq","conceptId":"tls13-handshake","prompt":"In a TLS 1.3 handshake, what proves to the client that the server actually holds the private key for its certificate?","options":[{"text":"The certificate's signature from the issuing CA","explanation":"That proves the CA vouched for the binding of name and public key. Anyone can copy a public certificate; it proves nothing about possession of the key."},{"text":"The `CertificateVerify` message: a signature over the handshake transcript made with that private key","explanation":"Correct. Only the holder of the private key can produce a valid signature over this specific handshake, so a replayed certificate is useless."},{"text":"The server's key share in the ServerHello","explanation":"The key share is ephemeral and unauthenticated on its own; it's the CertificateVerify signature that ties it to the certificate."},{"text":"The SNI value matching the certificate's SAN","explanation":"SNI is sent by the client. Matching it to the SAN checks the name, not that the server owns the key."}],"answer":1},{"id":"https-and-tls-q2","type":"truefalse","conceptId":"tls-visible-metadata","prompt":"A network observer watching HTTPS traffic can see the full URL, including the query string.","answer":false,"explanation":"False. The path and query string travel inside the encrypted HTTP request. The observer sees IPs, ports, the SNI hostname (unless ECH is used), timing and sizes."},{"id":"https-and-tls-q3","type":"scenario","conceptId":"tls-certificate-chain","prompt":"A Java service calling your API fails with `PKIX path building failed`, but browsers load the API fine. `openssl s_client` shows only one certificate (depth 0) in the chain sent by the server. What do you do?","options":[{"text":"Import your leaf certificate into the Java service's trust store.","explanation":"That works around it for one client by pinning trust to a single certificate, and it breaks at the next renewal. Fix the server."},{"text":"Configure the server to send the full chain: leaf plus intermediate certificates.","explanation":"Correct. Strict clients need the intermediates to build a path to a trusted root; browsers were filling the gap on their own."},{"text":"Disable certificate verification in the Java client.","explanation":"That removes authentication and exposes the connection to interception."},{"text":"Add the root CA certificate to the server's chain.","explanation":"The client already has the root. The missing link is the intermediate between the root and your leaf."}],"answer":1},{"id":"https-and-tls-q4","type":"short","conceptId":"tls-forward-secrecy","prompt":"Explain why stealing a server's TLS 1.3 private key does not let an attacker decrypt traffic they recorded last month.","reference":"In TLS 1.3 the session keys are derived from an ephemeral (EC)DHE exchange whose private values are discarded after each handshake. The certificate's private key is only used to sign the handshake, not to encrypt or transport keys. Without the ephemeral secrets, the recorded traffic can't be decrypted, even with the long-term key.","keyPoints":["Session keys come from ephemeral key exchange","Ephemeral secrets are discarded after the handshake","Long-term key only signs (authentication)"]}],"takeaways":["TLS 1.3 agrees on keys with an ephemeral key exchange in one round trip, giving forward secrecy.","The server proves its identity with a certificate chain to a trusted root and a `CertificateVerify` signature.","Always serve the full chain (leaf plus intermediates); browsers hide missing intermediates, other clients don't.","TLS hides paths, headers and bodies, but not IPs, ports, the SNI hostname, timing or sizes.","Monitor certificate expiry and validate with a strict client such as `openssl s_client`."],"prev":{"id":"http-request-lifecycle","title":"The life of an HTTP request","summary":"Everything between typing a URL and getting a response: DNS, TCP, TLS, the request itself, connection reuse, and what HTTP/2 and HTTP/3 change.","minutes":5,"level":"foundation","trackId":"networking","trackTitle":"Computer Networking","moduleId":"net-web-protocols","moduleTitle":"The web stack","order":17,"concepts":[{"id":"http-lifecycle-phases","name":"Request phases"},{"id":"http-keep-alive","name":"Connection reuse (keep-alive)"},{"id":"http-versions","name":"HTTP/1.1, HTTP/2 and HTTP/3"}],"questionCount":4},"next":{"id":"reverse-proxies-and-load-balancing","title":"Reverse proxies and load balancing","summary":"What sits between clients and your servers: L4 vs L7 balancing, balancing algorithms, health checks, and why sticky sessions are a trade-off.","minutes":6,"level":"intermediate","trackId":"networking","trackTitle":"Computer Networking","moduleId":"net-traffic-infrastructure","moduleTitle":"Traffic infrastructure","order":19,"concepts":[{"id":"net-reverse-proxy","name":"Reverse proxy"},{"id":"net-l4-vs-l7-lb","name":"L4 vs L7 load balancing"},{"id":"net-lb-algorithms","name":"Load-balancing algorithms"},{"id":"net-lb-health-checks","name":"Health checks"},{"id":"net-sticky-sessions","name":"Sticky sessions"}],"questionCount":4}}}],["$L14","$L15"],"$L16"]}],"p":"$@17","v":null,"s":"$9"}}]]
+a:[["children",{"s":{"n":"lessonId","t":"d","k":"https-and-tls","s":[]},"h":131168,"d":{"r":["$","$2","c",{"children":[null,["$","$L5",null,{"parallelRouterKey":"children","template":["$","$L6",null,{}]}]]}],"p":"$@b","v":"$8","s":"$9"},"c":"$Qc"}]]
+1:[["children",{"s":"lesson","h":262208,"d":{"r":["$","$2","c",{"children":[null,["$","$L5",null,{"parallelRouterKey":"children","template":["$","$L6",null,{}]}]]}],"p":"$@7","v":"$8","s":"$9"},"c":"$Qa"}]]
+0:{"t":{"t":{"s":"","h":262160,"c":"$Q1"},"h":{"r":["$","$2","h",{"children":[null,["$","$L19",null,{"children":[["$","meta","0",{"charSet":"utf-8"}],["$","meta","1",{"name":"viewport","content":"width=device-width, initial-scale=1, viewport-fit=cover"}],["$","meta","2",{"name":"theme-color","content":"#fafaf9"}]]}],["$","$L1b",null,{"children":[["$","div",null,{"hidden":true,"children":["$","$1c",null,{"name":"Next.Metadata","children":[["$","title","0",{"children":"HTTPS and TLS · Interval"}],["$","meta","1",{"name":"description","content":"How the TLS 1.3 handshake agrees on keys in one round trip, how certificates prove a server's identity, and what an observer can still see."}],["$","meta","2",{"name":"application-name","content":"Interval"}],["$","link","3",{"rel":"manifest","href":"/interval/manifest.webmanifest"}],["$","meta","4",{"name":"mobile-web-app-capable","content":"yes"}],["$","meta","5",{"name":"apple-mobile-web-app-title","content":"Interval"}],["$","meta","6",{"name":"apple-mobile-web-app-status-bar-style","content":"default"}],["$","link","7",{"rel":"icon","href":"/interval/icons/icon.svg","type":"image/svg+xml"}],["$","link","8",{"rel":"apple-touch-icon","href":"/interval/icons/apple-touch-icon.png"}],["$","$L1d","9",{}]]}]}],null]}],["$","meta",null,{"name":"next-size-adjust","content":""}]]}],"p":"$@1e","v":null,"s":"$9"}},"u":"$@1f","b":"a2mI1l0v3YWsVSEoQni3t"}
+20:I[97367,["$3","$4"],"OutletBoundary"]
+14:["$","script","script-0",{"src":"/interval/_next/static/chunks/2l-lq_3vfuv0m.js","async":true}]
+15:["$","script","script-1",{"src":"/interval/_next/static/chunks/0k2j9oqjeowls.js","async":true}]
+16:["$","$L20",null,{"children":["$","$1c",null,{"name":"Next.MetadataOutlet","children":"$@21"}]}]
+1f:true
+9:300
+21:null
+9:C
+b:"$undefined"
+7:"$undefined"
+1e:"$undefined"
+17:"$undefined"

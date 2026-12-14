@@ -1,0 +1,150 @@
+2:"$Sreact.fragment"
+3:"/interval/_next/static/chunks/0mldxys0qykzt.js"
+4:"/interval/_next/static/chunks/2dwtzskjcm7ts.js"
+5:I[39756,["$3","$4"],"default"]
+6:I[37457,["$3","$4"],"default"]
+d:"/interval/_next/static/chunks/2l-lq_3vfuv0m.js"
+e:"/interval/_next/static/chunks/0k2j9oqjeowls.js"
+f:I[81493,["$3","$4","$d","$e"],"LessonReader"]
+18:"ViewportBoundary"
+19:I[97367,["$3","$4"],"$18"]
+1a:"MetadataBoundary"
+1b:I[97367,["$3","$4"],"$1a"]
+1c:"$Sreact.suspense"
+1d:I[27201,["$3","$4"],"IconMark"]
+8:X
+8:C
+9:X
+10:T10c1,<h3>The actors</h3>
+<ul>
+<li><strong>Stub resolver</strong> — the OS library (<code>getaddrinfo</code> on Linux/macOS) that your code calls. It doesn't recurse; it asks a configured resolver (on Linux, typically from <code>/etc/resolv.conf</code>).</li>
+<li><strong>Recursive resolver</strong> — does the actual lookup work and caches heavily. Shared by many clients, so popular names are usually already cached.</li>
+<li><strong>Root servers</strong> — 13 named server identities (<code>a</code> to <code>m.root-servers.net</code>), each served by many machines worldwide via anycast. They know only who serves each top-level domain.</li>
+<li><strong>TLD servers</strong> — for <code>.com</code>, <code>.org</code>, <code>.io</code> etc. They know which name servers are authoritative for each domain registered under them.</li>
+<li><strong>Authoritative servers</strong> — hold the zone's actual records (Route 53, Cloudflare DNS, your own BIND).</li>
+</ul>
+<h3>A cold lookup</h3>
+<figure class="mermaid-figure" data-mermaid="sequenceDiagram
+  participant App as App (stub resolver)
+  participant R as Recursive resolver
+  participant Root as Root server
+  participant TLD as .com TLD server
+  participant Auth as example.com authoritative
+  App->>R: A api.example.com?
+  R->>Root: A api.example.com?
+  Root-->>R: Referral to .com NS servers
+  R->>TLD: A api.example.com?
+  TLD-->>R: Referral to example.com NS servers
+  R->>Auth: A api.example.com?
+  Auth-->>R: 203.0.113.10, TTL 300
+  R-->>App: 203.0.113.10
+"><pre class="mermaid-source">sequenceDiagram
+  participant App as App (stub resolver)
+  participant R as Recursive resolver
+  participant Root as Root server
+  participant TLD as .com TLD server
+  participant Auth as example.com authoritative
+  App->>R: A api.example.com?
+  R->>Root: A api.example.com?
+  Root-->>R: Referral to .com NS servers
+  R->>TLD: A api.example.com?
+  TLD-->>R: Referral to example.com NS servers
+  R->>Auth: A api.example.com?
+  Auth-->>R: 203.0.113.10, TTL 300
+  R-->>App: 203.0.113.10
+</pre></figure>
+<p>The root and TLD only return <strong>referrals</strong> (NS records, plus "glue" A records when the name servers live inside the zone they serve). In practice the resolver almost always has the root and <code>.com</code> referrals cached, so most lookups need just one round trip to the authoritative server — or none, if the answer itself is cached.</p>
+<h3>Common record types</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Type</th>
+<th>Maps</th>
+<th>Example</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>A</code> / <code>AAAA</code></td>
+<td>Name → IPv4 / IPv6 address</td>
+<td><code>api → 203.0.113.10</code></td>
+</tr>
+<tr>
+<td><code>CNAME</code></td>
+<td>Name → another name (alias)</td>
+<td><code>www → shop.example-cdn.net</code></td>
+</tr>
+<tr>
+<td><code>NS</code></td>
+<td>Zone → its authoritative servers</td>
+<td><code>example.com → ns1.dnshost.net</code></td>
+</tr>
+<tr>
+<td><code>MX</code></td>
+<td>Domain → mail servers</td>
+<td><code>10 mx1.example.com</code></td>
+</tr>
+<tr>
+<td><code>TXT</code></td>
+<td>Name → arbitrary text</td>
+<td>SPF, domain verification</td>
+</tr>
+</tbody>
+</table></div>
+<p>A <code>CNAME</code> can't coexist with other records at the same name, so it can't be used at the zone apex (<code>example.com</code> itself). Providers offer non-standard workarounds (ALIAS/ANAME, "CNAME flattening").</p>
+<h3>Caching and TTL</h3>
+<p>Each record has a TTL in seconds. A resolver that fetched a record with TTL 300 serves it from cache for up to 300 s, counting down. Negative answers (<code>NXDOMAIN</code>, "no such name") are cached too, for a time set by the zone's <code>SOA</code> record.</p>
+<p>Caching happens at several layers: the recursive resolver, often a local cache (<code>systemd-resolved</code>, the browser), and sometimes the language runtime. "DNS propagation" is not a push — it's those caches expiring at different times.</p>
+<h3>Transport</h3>
+<p>DNS queries normally go over <strong>UDP port 53</strong>. If an answer is too large for the UDP response, the server sets the truncated flag and the client retries over <strong>TCP</strong>. Zone transfers always use TCP. DNS over HTTPS (DoH) and DNS over TLS (DoT) encrypt the client-to-resolver hop.</p>11:T445,<p>The OS resolver respects TTLs, but layers above it may not:</p>
+<ul>
+<li><strong>The JVM</strong> caches successful lookups in-process. The default is 30 seconds when no security manager is installed, but older configurations or <code>networkaddress.cache.ttl=-1</code> cache forever — a classic cause of services still hitting an old IP after a failover.</li>
+<li><strong>Connection pools</strong> don't re-resolve at all while a connection is open. A long-lived pooled connection or HTTP/2 connection keeps talking to the old IP until it closes, regardless of TTL.</li>
+<li><strong>Node.js</strong> <code>dns.lookup</code> (used by <code>http</code> by default) calls <code>getaddrinfo</code> on a small thread pool and has no cache of its own, so a slow resolver can stall unrelated file-system work sharing that pool.</li>
+<li><strong>Go</strong> has a pure-Go resolver and a cgo resolver; neither caches, so a busy service relies on the system or a sidecar for caching.</li>
+</ul>
+<p>When planning a failover that depends on DNS, account for connection lifetimes as well as TTLs.</p>12:T10f1,<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">$</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> dig</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> api.example.com</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> A</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">;; </span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">-</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">>></span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">HEADER</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">&#x3C;&#x3C;-</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> opcode:</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> QUERY,</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> status:</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> NOERROR,</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> id:</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 41872</span></span>
+<span class="line"><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">;; flags: qr rd ra; QUERY: 1, ANSWER: 2, AUTHORITY: 0, ADDITIONAL: 1</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">;; ANSWER SECTION:</span></span>
+<span class="line"><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">api.example.com.        287   IN  CNAME  api-lb.example.net.</span></span>
+<span class="line"><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">api-lb.example.net.     47    IN  A      203.0.113.10</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">;; Query time: 2 msec</span></span>
+<span class="line"><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">;; SERVER: 192.168.1.1#53(192.168.1.1) (UDP)</span></span></code></pre>
+<ul>
+<li><code>status: NOERROR</code> — the name exists. <code>NXDOMAIN</code> would mean it doesn't.</li>
+<li><code>flags: ... ra</code> — the server offered recursion; this came from a recursive resolver, not the authoritative server (which would set <code>aa</code>).</li>
+<li><code>287</code> and <code>47</code> are the <strong>remaining</strong> TTLs in the resolver's cache — both were cached, hence the 2 ms query time.</li>
+<li>The name is a <code>CNAME</code> to a load balancer's name, which resolves to the address.</li>
+</ul>
+<p>Useful variations:</p>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">dig</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> +short</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> api.example.com</span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">           # just the answers</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">dig</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> @1.1.1.1</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> api.example.com</span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">         # ask a specific resolver</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">dig</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> +trace</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> api.example.com</span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">           # walk root -> TLD -> authoritative yourself</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">dig</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> example.com</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> NS</span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">                   # which servers are authoritative</span></span></code></pre>13:T415,<p>A team moved their API to a new load balancer. At 10:00 they changed <code>api.example.com</code>'s A record to the new IP and shut down the old balancer at 10:30. For the rest of the day, a share of users got connection errors.</p>
+<p><strong>What happened:</strong> the record's TTL was 86,400 seconds (24 hours). Resolvers that had cached it before 10:00 kept handing out the old IP until their copy expired — some up to a day later. The change hadn't "propagated" because nothing propagates; caches simply hadn't expired.</p>
+<p><strong>The fix / the right procedure:</strong></p>
+<ol>
+<li>At least one old-TTL period before the cutover (here, a day ahead), lower the TTL to 60 s.</li>
+<li>Change the record. Most clients now move within about a minute.</li>
+<li>Keep the old endpoint serving (or redirecting) for a while longer, because some clients and runtimes cache past the TTL and long-lived connections don't re-resolve.</li>
+<li>Once traffic on the old endpoint drops to zero, raise the TTL back to reduce query load.</li>
+</ol>c:[["children",{"s":"__PAGE__","h":160,"d":{"r":["$","$2","c",{"children":[["$","$Lf",null,{"lesson":{"meta":{"id":"dns-resolution","title":"DNS resolution","summary":"How a hostname becomes an IP address: stub and recursive resolvers, root, TLD and authoritative servers, and the caches and TTLs in between.","minutes":5,"level":"foundation","trackId":"networking","trackTitle":"Computer Networking","moduleId":"net-foundations","moduleTitle":"Foundations: names, addresses and transport","order":15,"concepts":[{"id":"dns-recursive-resolution","name":"Recursive resolution"},{"id":"dns-caching-ttl","name":"DNS caching and TTL"},{"id":"dns-record-types","name":"DNS record types"}],"questionCount":4},"concepts":[{"id":"dns-recursive-resolution","name":"Recursive resolution","summary":"A recursive resolver walks from the root to the TLD to the authoritative server on the client's behalf."},{"id":"dns-caching-ttl","name":"DNS caching and TTL","summary":"Every answer carries a TTL that tells resolvers and clients how long they may cache it."},{"id":"dns-record-types","name":"DNS record types","summary":"A, AAAA, CNAME, NS, MX and TXT records map names to addresses, aliases, delegations and metadata."}],"html":{"intro":"<p><strong>DNS</strong> turns names like <code>api.example.com</code> into IP addresses. Your application asks a local <em>stub resolver</em> (part of the OS or runtime), which forwards the question to a <strong>recursive resolver</strong> — your ISP's, your cloud VPC's, or a public one like <code>1.1.1.1</code> or <code>8.8.8.8</code>.</p>\n<p>If the recursive resolver hasn't cached the answer, it walks the hierarchy: a <strong>root server</strong> points it to the servers for <code>.com</code>, those point it to <code>example.com</code>'s <strong>authoritative</strong> name servers, and those return the actual record. Every answer has a <strong>TTL</strong>, and every layer caches it for that long.</p>","why":"<p>DNS is the first step of almost every network request, and a surprising share of outages are DNS problems: a migration where traffic keeps going to the old IP for hours, an expired domain, a misconfigured record, or a resolver that is slow or overloaded.</p>\n<p>Understanding TTLs and caching lets you plan cutovers safely and explain why \"it works on my machine but not for half the users\".</p>","explanation":"$10","deepDives":[{"title":"Runtime caches that ignore your TTL","html":"$11"}],"example":{"title":"Reading dig output","html":"$12"},"scenario":{"title":"The load balancer cutover that took a day","html":"$13"}},"misconceptions":[{"myth":"DNS changes propagate across the internet over a few hours.","reality":"Nothing is pushed. Resolvers keep cached answers until their TTL expires, so the delay is set by the old record's TTL."},{"myth":"Every DNS lookup goes to the root servers.","reality":"Recursive resolvers cache root and TLD referrals for a long time; most lookups are answered from cache or with one query to the authoritative server."},{"myth":"DNS only uses UDP.","reality":"It falls back to TCP for truncated responses and uses TCP for zone transfers; DoH and DoT run over HTTPS and TLS."}],"questions":[{"id":"dns-resolution-q1","type":"mcq","conceptId":"dns-recursive-resolution","prompt":"In a cold lookup for `api.example.com`, what does a `.com` TLD server return to the recursive resolver?","options":[{"text":"The A record for `api.example.com`","explanation":"TLD servers don't hold records inside `example.com`; only its authoritative servers do."},{"text":"A list of root servers to try next","explanation":"The resolver already came from the root. Resolution moves down the hierarchy, not back up."},{"text":"A referral: the NS records (and glue addresses) for `example.com`","explanation":"Correct. The TLD delegates to the domain's authoritative servers, which the resolver queries next."},{"text":"The cached answer from another resolver","explanation":"TLD servers are authoritative for delegations; they don't share other resolvers' caches."}],"answer":2},{"id":"dns-resolution-q2","type":"truefalse","conceptId":"dns-caching-ttl","prompt":"Lowering a record's TTL from 86400 to 60 just before changing its IP makes all clients switch within about a minute.","answer":false,"explanation":"False. Resolvers that cached the record under the old 86400 TTL keep it until that expires. Lower the TTL at least one old-TTL period before the change."},{"id":"dns-resolution-q3","type":"scenario","conceptId":"dns-record-types","prompt":"You want `example.com` (the bare apex domain) to point at a CDN that gives you a hostname, not a fixed IP. Your DNS provider rejects a `CNAME` at the apex. Why, and what do you do?","options":[{"text":"The apex must hold `SOA` and `NS` records and a `CNAME` can't coexist with other records; use the provider's ALIAS/flattening feature or the CDN's static anycast IPs.","explanation":"Correct. The DNS spec forbids a CNAME alongside other data at the same name, and the apex always has SOA/NS."},{"text":"CNAMEs only work for IPv6; add an `AAAA` record instead.","explanation":"CNAMEs are type-independent aliases; this is unrelated to IPv4 vs IPv6."},{"text":"The provider is misconfigured; any compliant DNS server accepts a CNAME at the apex.","explanation":"Compliant servers should reject it, because the apex already has SOA and NS records."}],"answer":0},{"id":"dns-resolution-q4","type":"short","conceptId":"dns-caching-ttl","prompt":"After a DNS cutover with a 60 s TTL, one service still connects to the old IP an hour later. Give two likely reasons.","reference":"The service may be reusing long-lived pooled or HTTP/2 connections that were opened before the change; open connections never re-resolve. Or its runtime may cache DNS beyond the TTL, as some JVM configurations do. Restarting it or bounding connection lifetime would confirm and fix it.","keyPoints":["Long-lived/pooled connections don't re-resolve","Runtime or application-level DNS caching ignoring TTL","Bound connection lifetime or restart"]}],"takeaways":["A recursive resolver walks root -> TLD -> authoritative on your behalf and caches every answer.","Every record has a TTL; changes reach clients only as their cached copies expire.","Lower the TTL at least one old-TTL period before a planned cutover, and keep the old endpoint alive afterwards.","Open connections and some runtimes don't respect DNS changes — bound connection lifetimes for failover.","Use `dig` (with `+trace` and `@resolver`) to see what a specific resolver actually returns."],"prev":{"id":"connection-pooling","title":"Connection pooling","summary":"Why PostgreSQL connections are expensive, how PgBouncer's modes trade features for scale, and how to size a pool without guessing.","minutes":5,"level":"intermediate","trackId":"databases","trackTitle":"Database Internals","moduleId":"db-operating-postgres","moduleTitle":"Running PostgreSQL","order":14,"concepts":[{"id":"pg-connection-cost","name":"Cost of a PostgreSQL connection"},{"id":"pgbouncer-pool-modes","name":"PgBouncer pooling modes"},{"id":"db-pool-sizing","name":"Pool sizing"},{"id":"serverless-db-connections","name":"Serverless connection pitfalls"}],"questionCount":4},"next":{"id":"tcp-handshake-and-reliability","title":"TCP: handshake and reliability","summary":"How TCP sets up a connection in one round trip, turns lossy packets into a reliable byte stream, and why closed connections linger in TIME_WAIT.","minutes":6,"level":"foundation","trackId":"networking","trackTitle":"Computer Networking","moduleId":"net-foundations","moduleTitle":"Foundations: names, addresses and transport","order":16,"concepts":[{"id":"tcp-three-way-handshake","name":"TCP three-way handshake"},{"id":"tcp-reliable-delivery","name":"Reliable, ordered delivery"},{"id":"tcp-time-wait","name":"TIME_WAIT"},{"id":"tcp-vs-udp","name":"TCP vs UDP"}],"questionCount":4}}}],["$L14","$L15"],"$L16"]}],"p":"$@17","v":null,"s":"$9"}}]]
+a:[["children",{"s":{"n":"lessonId","t":"d","k":"dns-resolution","s":[]},"h":131168,"d":{"r":["$","$2","c",{"children":[null,["$","$L5",null,{"parallelRouterKey":"children","template":["$","$L6",null,{}]}]]}],"p":"$@b","v":"$8","s":"$9"},"c":"$Qc"}]]
+1:[["children",{"s":"lesson","h":262208,"d":{"r":["$","$2","c",{"children":[null,["$","$L5",null,{"parallelRouterKey":"children","template":["$","$L6",null,{}]}]]}],"p":"$@7","v":"$8","s":"$9"},"c":"$Qa"}]]
+0:{"t":{"t":{"s":"","h":262160,"c":"$Q1"},"h":{"r":["$","$2","h",{"children":[null,["$","$L19",null,{"children":[["$","meta","0",{"charSet":"utf-8"}],["$","meta","1",{"name":"viewport","content":"width=device-width, initial-scale=1, viewport-fit=cover"}],["$","meta","2",{"name":"theme-color","content":"#fafaf9"}]]}],["$","$L1b",null,{"children":[["$","div",null,{"hidden":true,"children":["$","$1c",null,{"name":"Next.Metadata","children":[["$","title","0",{"children":"DNS resolution · Interval"}],["$","meta","1",{"name":"description","content":"How a hostname becomes an IP address: stub and recursive resolvers, root, TLD and authoritative servers, and the caches and TTLs in between."}],["$","meta","2",{"name":"application-name","content":"Interval"}],["$","link","3",{"rel":"manifest","href":"/interval/manifest.webmanifest"}],["$","meta","4",{"name":"mobile-web-app-capable","content":"yes"}],["$","meta","5",{"name":"apple-mobile-web-app-title","content":"Interval"}],["$","meta","6",{"name":"apple-mobile-web-app-status-bar-style","content":"default"}],["$","link","7",{"rel":"icon","href":"/interval/icons/icon.svg","type":"image/svg+xml"}],["$","link","8",{"rel":"apple-touch-icon","href":"/interval/icons/apple-touch-icon.png"}],["$","$L1d","9",{}]]}]}],null]}],["$","meta",null,{"name":"next-size-adjust","content":""}]]}],"p":"$@1e","v":null,"s":"$9"}},"u":"$@1f","b":"a2mI1l0v3YWsVSEoQni3t"}
+20:I[97367,["$3","$4"],"OutletBoundary"]
+14:["$","script","script-0",{"src":"/interval/_next/static/chunks/2l-lq_3vfuv0m.js","async":true}]
+15:["$","script","script-1",{"src":"/interval/_next/static/chunks/0k2j9oqjeowls.js","async":true}]
+16:["$","$L20",null,{"children":["$","$1c",null,{"name":"Next.MetadataOutlet","children":"$@21"}]}]
+1f:true
+9:300
+21:null
+9:C
+b:"$undefined"
+7:"$undefined"
+1e:"$undefined"
+17:"$undefined"

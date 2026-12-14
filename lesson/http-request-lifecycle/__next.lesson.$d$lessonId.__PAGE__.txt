@@ -1,0 +1,176 @@
+2:"$Sreact.fragment"
+3:"/interval/_next/static/chunks/0mldxys0qykzt.js"
+4:"/interval/_next/static/chunks/2dwtzskjcm7ts.js"
+5:I[39756,["$3","$4"],"default"]
+6:I[37457,["$3","$4"],"default"]
+d:"/interval/_next/static/chunks/2l-lq_3vfuv0m.js"
+e:"/interval/_next/static/chunks/0k2j9oqjeowls.js"
+f:I[81493,["$3","$4","$d","$e"],"LessonReader"]
+16:"ViewportBoundary"
+17:I[97367,["$3","$4"],"$16"]
+18:"MetadataBoundary"
+19:I[97367,["$3","$4"],"$18"]
+1a:"$Sreact.suspense"
+1b:I[27201,["$3","$4"],"IconMark"]
+8:X
+8:C
+9:X
+10:T1df9,<h3>The phases</h3>
+<figure class="mermaid-figure" data-mermaid="sequenceDiagram
+  participant C as Client
+  participant D as DNS resolver
+  participant S as Server
+  C->>D: A api.example.com?
+  D-->>C: 203.0.113.10
+  C->>S: TCP SYN
+  S-->>C: SYN-ACK
+  C->>S: ACK + TLS ClientHello
+  S-->>C: ServerHello ... Finished
+  C->>S: TLS Finished + GET /v1/orders/42
+  S-->>C: HTTP 200 + body
+"><pre class="mermaid-source">sequenceDiagram
+  participant C as Client
+  participant D as DNS resolver
+  participant S as Server
+  C->>D: A api.example.com?
+  D-->>C: 203.0.113.10
+  C->>S: TCP SYN
+  S-->>C: SYN-ACK
+  C->>S: ACK + TLS ClientHello
+  S-->>C: ServerHello ... Finished
+  C->>S: TLS Finished + GET /v1/orders/42
+  S-->>C: HTTP 200 + body
+</pre></figure>
+<ol>
+<li><strong>Parse the URL</strong> — scheme, host, port (default 443 for https), path and query. Browsers also check HSTS (forcing https), their HTTP cache and any service worker; a cache hit can end here.</li>
+<li><strong>DNS</strong> — resolve the host. Often served from a local cache in well under a millisecond; a cold lookup can take tens of milliseconds or more.</li>
+<li><strong>TCP handshake</strong> — one round trip.</li>
+<li><strong>TLS handshake</strong> — one round trip in TLS 1.3 (two in TLS 1.2). <strong>ALPN</strong> in the handshake picks the HTTP version (<code>h2</code> or <code>http/1.1</code>).</li>
+<li><strong>Request</strong> — method, path, headers, optional body.</li>
+<li><strong>Server work</strong> — often through a load balancer or reverse proxy, then the application. The time until the first response byte arrives is <strong>TTFB</strong>.</li>
+<li><strong>Response</strong> — status line, headers, body. Large bodies take extra round trips while TCP's congestion window grows.</li>
+<li><strong>Reuse or close</strong> — the connection stays open for the next request.</li>
+</ol>
+<h3>What goes over the wire (HTTP/1.1)</h3>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">GET</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> /v1/orders/42 </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">HTTP</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">/</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">1.1</span></span>
+<span class="line"><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">Host</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">:</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> api.example.com</span></span>
+<span class="line"><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">Accept</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">:</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> application/json</span></span>
+<span class="line"><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">Authorization</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">:</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> Bearer eyJhbGciOi...</span></span>
+<span class="line"></span></code></pre>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">HTTP</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">/</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">1.1</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 200</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> OK</span></span>
+<span class="line"><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">Content-Type</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">:</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> application/json</span></span>
+<span class="line"><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">Content-Length</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">:</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> 62</span></span>
+<span class="line"><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">Cache-Control</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">:</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> no-store</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">{</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">"id"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">:</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">42</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">,</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">"status"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">:</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"shipped"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">,</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">"total"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">:</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"129.00"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">,</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">"currency"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">:</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"EUR"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">}</span></span></code></pre>
+<p>The <code>Host</code> header lets many sites share one IP. <code>Content-Length</code> (or <code>Transfer-Encoding: chunked</code>) tells the client where the body ends — which is what makes reusing the connection possible.</p>
+<h3>Keep-alive</h3>
+<p>HTTP/1.1 connections are <strong>persistent by default</strong>; either side sends <code>Connection: close</code> to end one. Clients keep a pool of idle connections per host. Reuse skips DNS, TCP and TLS, and the connection's congestion window is already warmed up.</p>
+<h3>HTTP/1.1 vs HTTP/2 vs HTTP/3</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th></th>
+<th>HTTP/1.1</th>
+<th>HTTP/2</th>
+<th>HTTP/3</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Transport</td>
+<td>TCP</td>
+<td>TCP</td>
+<td>QUIC over UDP</td>
+</tr>
+<tr>
+<td>Format</td>
+<td>Text</td>
+<td>Binary frames</td>
+<td>Binary frames</td>
+</tr>
+<tr>
+<td>Concurrency per connection</td>
+<td>One request at a time</td>
+<td>Many multiplexed streams</td>
+<td>Many independent streams</td>
+</tr>
+<tr>
+<td>Header compression</td>
+<td>None</td>
+<td>HPACK</td>
+<td>QPACK</td>
+</tr>
+<tr>
+<td>Setup before first request</td>
+<td>TCP + TLS (2 RTT)</td>
+<td>TCP + TLS (2 RTT)</td>
+<td>Combined (1 RTT; 0-RTT on resumption)</td>
+</tr>
+<tr>
+<td>Packet loss</td>
+<td>Stalls that connection</td>
+<td>Stalls <strong>all</strong> streams (TCP head-of-line)</td>
+<td>Stalls only the affected stream</td>
+</tr>
+</tbody>
+</table></div>
+<p>With HTTP/1.1, browsers open around six connections per host to get parallelism. HTTP/2 multiplexes everything over one connection. HTTP/3 moves to QUIC, which builds reliability per stream on UDP, integrates TLS 1.3, and can survive a client's IP change (Wi-Fi to cellular). Clients usually discover HTTP/3 via an <code>Alt-Svc</code> header or an <code>HTTPS</code> DNS record, then switch on a later connection.</p>
+<p>The semantics — methods, status codes, headers — are the same in all three.</p>11:Tb5b,<p><code>curl -w</code> reports when each phase finished, measured cumulatively from the start:</p>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">$</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> curl</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -so</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> /dev/null</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> https://api.example.com/v1/orders/42</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -w</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> \</span></span>
+<span class="line"><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">  'dns=%{time_namelookup} tcp=%{time_connect} tls=%{time_appconnect} ttfb=%{time_starttransfer} total=%{time_total}\n'</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">dns</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">0.012</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> tcp</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">0.052</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> tls</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">0.093</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> ttfb</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">0.181</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> total</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">0.183</span></span></code></pre>
+<p>Take the differences:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Phase</th>
+<th>Calculation</th>
+<th>Time</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>DNS</td>
+<td>0.012</td>
+<td>12 ms</td>
+</tr>
+<tr>
+<td>TCP handshake</td>
+<td>0.052 − 0.012</td>
+<td>40 ms (≈ 1 RTT)</td>
+</tr>
+<tr>
+<td>TLS 1.3 handshake</td>
+<td>0.093 − 0.052</td>
+<td>41 ms (≈ 1 RTT)</td>
+</tr>
+<tr>
+<td>Request → first byte</td>
+<td>0.181 − 0.093</td>
+<td>88 ms = 1 RTT (40) + ~48 ms server time</td>
+</tr>
+<tr>
+<td>Body transfer</td>
+<td>0.183 − 0.181</td>
+<td>2 ms</td>
+</tr>
+</tbody>
+</table></div>
+<p>Of 183 ms, only ~48 ms was the server. On a reused connection the same call would take about 88 ms. Add <code>-v</code> to see the negotiated protocol (<code>ALPN: server accepted h2</code>) and the raw headers.</p>c:[["children",{"s":"__PAGE__","h":160,"d":{"r":["$","$2","c",{"children":[["$","$Lf",null,{"lesson":{"meta":{"id":"http-request-lifecycle","title":"The life of an HTTP request","summary":"Everything between typing a URL and getting a response: DNS, TCP, TLS, the request itself, connection reuse, and what HTTP/2 and HTTP/3 change.","minutes":5,"level":"foundation","trackId":"networking","trackTitle":"Computer Networking","moduleId":"net-web-protocols","moduleTitle":"The web stack","order":17,"concepts":[{"id":"http-lifecycle-phases","name":"Request phases"},{"id":"http-keep-alive","name":"Connection reuse (keep-alive)"},{"id":"http-versions","name":"HTTP/1.1, HTTP/2 and HTTP/3"}],"questionCount":4},"concepts":[{"id":"http-lifecycle-phases","name":"Request phases","summary":"A cold HTTPS request pays for DNS, a TCP handshake, a TLS handshake and then the request/response round trip."},{"id":"http-keep-alive","name":"Connection reuse (keep-alive)","summary":"Reusing an open connection skips DNS, TCP and TLS setup for every request after the first."},{"id":"http-versions","name":"HTTP/1.1, HTTP/2 and HTTP/3","summary":"Same request semantics over different wire formats: text per connection, multiplexed binary streams over TCP, and streams over QUIC/UDP."}],"html":{"intro":"<p>An HTTPS request to a server you haven't talked to yet goes through four phases: <strong>DNS</strong> resolves the hostname, <strong>TCP</strong> sets up a connection (one round trip), <strong>TLS</strong> sets up encryption (one more round trip with TLS 1.3), and finally the <strong>request</strong> goes out and the <strong>response</strong> comes back (another round trip plus server time).</p>\n<p>So a cold request costs roughly <strong>three round trips</strong> before the first byte of the response arrives — more if DNS isn't cached. A request on an already-open connection costs just one. That difference is why connection reuse is one of the most effective latency optimisations in HTTP.</p>","why":"<p>When an API call is \"slow\", the question is <em>which part</em> is slow: name resolution, connection setup, the server, or the transfer. You can't fix latency you can't attribute.</p>\n<p>And the protocol version matters: HTTP/1.1, HTTP/2 and HTTP/3 behave differently under packet loss and concurrency, which shows up in mobile clients, service-to-service calls and load balancer configuration.</p>","explanation":"$10","deepDives":[{"title":"Why big responses take more than one round trip","html":"<p>TCP doesn't send at full speed on a new connection. <strong>Slow start</strong> begins with an initial congestion window of 10 segments on modern Linux — roughly 14 KB — and roughly doubles it each round trip while no loss occurs.</p>\n<p>So, on a fresh connection, a 14 KB response fits in the first flight, but a 200 KB response needs about four flights (14 + 28 + 56 + 112 KB) — roughly three extra round trips beyond the first, before even considering bandwidth. On a 100 ms mobile RTT that's about 300 ms of extra transfer time on top of setup.</p>\n<p>This is why:</p>\n<ul>\n<li>reused connections are faster (their window is already large),</li>\n<li>compression (<code>gzip</code>, <code>br</code>) helps even on fast links,</li>\n<li>keeping critical HTML/CSS small enough for the first flight matters for page loads.</li>\n</ul>"}],"example":{"title":"Attributing latency with curl","html":"$11"},"scenario":{"title":"A fast API that was slow to call","html":"<p>A Go service called a payment provider whose dashboards showed ~30 ms server time, yet the caller's p50 for the call was ~150 ms and p99 over 400 ms. The provider was in another region, about 35 ms RTT away.</p>\n<p><strong>What happened:</strong> a helper built a new <code>http.Client</code> with a new <code>http.Transport</code> for every call. Each <code>Transport</code> has its own connection pool, so every request paid DNS + TCP + TLS: three round trips (~105 ms) plus server time. Tail latency came from occasional SYN or handshake packet loss on top. A profile also showed significant CPU in TLS handshakes.</p>\n<p><strong>The fix:</strong> create one <code>http.Client</code> at startup and share it. Raise <code>MaxIdleConnsPerHost</code> (the default is 2) to match concurrency, and always read the response body to EOF and close it — otherwise the connection can't go back to the pool. p50 dropped to ~70 ms (one RTT + server time) and handshake CPU disappeared.</p>"}},"misconceptions":[{"myth":"HTTP/2 always makes things faster than HTTP/1.1.","reality":"It removes per-connection request queuing, but on lossy networks a single TCP connection stalls every stream at once. HTTP/3 addresses that."},{"myth":"Request latency is mostly server processing time.","reality":"On cold connections across regions or mobile networks, DNS, TCP and TLS setup often dominate. Measure each phase."},{"myth":"Keep-alive must be enabled with a `Connection: keep-alive` header.","reality":"That was HTTP/1.0. HTTP/1.1 connections are persistent by default, and HTTP/2 forbids the `Connection` header entirely."}],"questions":[{"id":"http-request-lifecycle-q1","type":"mcq","conceptId":"http-lifecycle-phases","prompt":"With DNS cached and a 50 ms RTT, roughly how long until the first response byte of a cold HTTPS (TLS 1.3, HTTP/2) request, if the server takes 20 ms?","options":[{"text":"About 70 ms","explanation":"That's the time on an already-open connection: one RTT plus server time."},{"text":"About 120 ms","explanation":"That counts two round trips; it misses either the TCP or the TLS handshake."},{"text":"About 270 ms","explanation":"That is five round trips, as if DNS were uncached and TLS needed two round trips (TLS 1.2). Here DNS is cached and TLS 1.3 needs one."},{"text":"About 170 ms","explanation":"Correct. TCP (1 RTT) + TLS 1.3 (1 RTT) + request/response (1 RTT) = 150 ms, plus 20 ms of server time."}],"answer":3},{"id":"http-request-lifecycle-q2","type":"truefalse","conceptId":"http-versions","prompt":"HTTP/2 eliminates head-of-line blocking because it multiplexes requests as independent streams.","answer":false,"explanation":"False. It removes HTTP-level queuing, but all streams share one TCP connection, so a lost packet stalls every stream until it's retransmitted. HTTP/3 over QUIC fixes the transport-level blocking."},{"id":"http-request-lifecycle-q3","type":"scenario","conceptId":"http-keep-alive","prompt":"`curl -w` on a slow internal call shows `tcp` and `tls` together taking 60% of total time, on every call your service makes. What is the most likely fix?","options":[{"text":"Reuse connections: share one HTTP client with a keep-alive pool instead of opening a connection per request.","explanation":"Correct. Repeated handshake time on every call means connections aren't being reused."},{"text":"Move to a faster DNS resolver.","explanation":"DNS time is reported separately in `time_namelookup`; the cost here is TCP and TLS."},{"text":"Scale the downstream service horizontally.","explanation":"Handshake time is network round trips and crypto, not downstream processing capacity."},{"text":"Increase the request timeout.","explanation":"That hides failures but doesn't remove any latency."}],"answer":0},{"id":"http-request-lifecycle-q4","type":"short","conceptId":"http-versions","prompt":"Name two concrete advantages HTTP/3 has over HTTP/2 for a mobile client.","reference":"HTTP/3 runs over QUIC, so a lost packet only stalls the stream it belongs to instead of every stream on the connection. Its transport and TLS 1.3 handshakes are combined, cutting connection setup to one round trip, or zero on resumption. QUIC connections are identified by connection IDs rather than IP and port, so they can survive the client switching networks.","keyPoints":["No cross-stream head-of-line blocking on loss","Faster setup: 1-RTT combined handshake, 0-RTT resumption","Connection migration across network changes"]}],"takeaways":["A cold HTTPS request costs about three round trips before the first response byte: TCP, TLS 1.3, then request/response.","Reusing connections skips DNS, TCP and TLS and keeps the congestion window warm — share HTTP clients.","Measure phases with `curl -w` before guessing where latency comes from.","HTTP/2 multiplexes streams over one TCP connection; HTTP/3 uses QUIC to avoid TCP head-of-line blocking."],"prev":{"id":"tcp-handshake-and-reliability","title":"TCP: handshake and reliability","summary":"How TCP sets up a connection in one round trip, turns lossy packets into a reliable byte stream, and why closed connections linger in TIME_WAIT.","minutes":6,"level":"foundation","trackId":"networking","trackTitle":"Computer Networking","moduleId":"net-foundations","moduleTitle":"Foundations: names, addresses and transport","order":16,"concepts":[{"id":"tcp-three-way-handshake","name":"TCP three-way handshake"},{"id":"tcp-reliable-delivery","name":"Reliable, ordered delivery"},{"id":"tcp-time-wait","name":"TIME_WAIT"},{"id":"tcp-vs-udp","name":"TCP vs UDP"}],"questionCount":4},"next":{"id":"https-and-tls","title":"HTTPS and TLS","summary":"How the TLS 1.3 handshake agrees on keys in one round trip, how certificates prove a server's identity, and what an observer can still see.","minutes":6,"level":"intermediate","trackId":"networking","trackTitle":"Computer Networking","moduleId":"net-web-protocols","moduleTitle":"The web stack","order":18,"concepts":[{"id":"tls13-handshake","name":"TLS 1.3 handshake"},{"id":"tls-certificate-chain","name":"Certificate chain of trust"},{"id":"tls-forward-secrecy","name":"Forward secrecy"},{"id":"tls-visible-metadata","name":"What TLS does not hide"}],"questionCount":4}}}],["$L12","$L13"],"$L14"]}],"p":"$@15","v":null,"s":"$9"}}]]
+a:[["children",{"s":{"n":"lessonId","t":"d","k":"http-request-lifecycle","s":[]},"h":131168,"d":{"r":["$","$2","c",{"children":[null,["$","$L5",null,{"parallelRouterKey":"children","template":["$","$L6",null,{}]}]]}],"p":"$@b","v":"$8","s":"$9"},"c":"$Qc"}]]
+1:[["children",{"s":"lesson","h":262208,"d":{"r":["$","$2","c",{"children":[null,["$","$L5",null,{"parallelRouterKey":"children","template":["$","$L6",null,{}]}]]}],"p":"$@7","v":"$8","s":"$9"},"c":"$Qa"}]]
+0:{"t":{"t":{"s":"","h":262160,"c":"$Q1"},"h":{"r":["$","$2","h",{"children":[null,["$","$L17",null,{"children":[["$","meta","0",{"charSet":"utf-8"}],["$","meta","1",{"name":"viewport","content":"width=device-width, initial-scale=1, viewport-fit=cover"}],["$","meta","2",{"name":"theme-color","content":"#fafaf9"}]]}],["$","$L19",null,{"children":[["$","div",null,{"hidden":true,"children":["$","$1a",null,{"name":"Next.Metadata","children":[["$","title","0",{"children":"The life of an HTTP request · Interval"}],["$","meta","1",{"name":"description","content":"Everything between typing a URL and getting a response: DNS, TCP, TLS, the request itself, connection reuse, and what HTTP/2 and HTTP/3 change."}],["$","meta","2",{"name":"application-name","content":"Interval"}],["$","link","3",{"rel":"manifest","href":"/interval/manifest.webmanifest"}],["$","meta","4",{"name":"mobile-web-app-capable","content":"yes"}],["$","meta","5",{"name":"apple-mobile-web-app-title","content":"Interval"}],["$","meta","6",{"name":"apple-mobile-web-app-status-bar-style","content":"default"}],["$","link","7",{"rel":"icon","href":"/interval/icons/icon.svg","type":"image/svg+xml"}],["$","link","8",{"rel":"apple-touch-icon","href":"/interval/icons/apple-touch-icon.png"}],["$","$L1b","9",{}]]}]}],null]}],["$","meta",null,{"name":"next-size-adjust","content":""}]]}],"p":"$@1c","v":null,"s":"$9"}},"u":"$@1d","b":"a2mI1l0v3YWsVSEoQni3t"}
+1e:I[97367,["$3","$4"],"OutletBoundary"]
+12:["$","script","script-0",{"src":"/interval/_next/static/chunks/2l-lq_3vfuv0m.js","async":true}]
+13:["$","script","script-1",{"src":"/interval/_next/static/chunks/0k2j9oqjeowls.js","async":true}]
+14:["$","$L1e",null,{"children":["$","$1a",null,{"name":"Next.MetadataOutlet","children":"$@1f"}]}]
+1d:true
+9:300
+1f:null
+9:C
+b:"$undefined"
+7:"$undefined"
+1c:"$undefined"
+15:"$undefined"

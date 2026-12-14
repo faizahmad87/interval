@@ -1,0 +1,109 @@
+2:"$Sreact.fragment"
+3:"/interval/_next/static/chunks/0mldxys0qykzt.js"
+4:"/interval/_next/static/chunks/2dwtzskjcm7ts.js"
+5:I[39756,["$3","$4"],"default"]
+6:I[37457,["$3","$4"],"default"]
+d:"/interval/_next/static/chunks/2l-lq_3vfuv0m.js"
+e:"/interval/_next/static/chunks/0k2j9oqjeowls.js"
+f:I[81493,["$3","$4","$d","$e"],"LessonReader"]
+16:"ViewportBoundary"
+17:I[97367,["$3","$4"],"$16"]
+18:"MetadataBoundary"
+19:I[97367,["$3","$4"],"$18"]
+1a:"$Sreact.suspense"
+1b:I[27201,["$3","$4"],"IconMark"]
+8:X
+8:C
+9:X
+10:Td91,<h3>What each owns</h3>
+<figure class="mermaid-figure" data-mermaid="graph TD
+  P[&#x22;Process (PID 4210)&#x22;] --> AS[&#x22;Virtual address space: code, heap, globals&#x22;]
+  P --> FD[&#x22;File descriptors, sockets&#x22;]
+  P --> T1[&#x22;Thread 1: registers + stack&#x22;]
+  P --> T2[&#x22;Thread 2: registers + stack&#x22;]
+  P --> T3[&#x22;Thread 3: registers + stack&#x22;]
+"><pre class="mermaid-source">graph TD
+  P["Process (PID 4210)"] --> AS["Virtual address space: code, heap, globals"]
+  P --> FD["File descriptors, sockets"]
+  P --> T1["Thread 1: registers + stack"]
+  P --> T2["Thread 2: registers + stack"]
+  P --> T3["Thread 3: registers + stack"]
+</pre></figure>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th></th>
+<th>Process</th>
+<th>Thread</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Memory</td>
+<td>Own address space</td>
+<td>Shares the process's</td>
+</tr>
+<tr>
+<td>Creation cost</td>
+<td>Higher (new page tables, copy-on-write <code>fork</code>)</td>
+<td>Lower</td>
+</tr>
+<tr>
+<td>Communication</td>
+<td>IPC: pipes, sockets, shared memory</td>
+<td>Shared variables (with locks)</td>
+</tr>
+<tr>
+<td>Failure isolation</td>
+<td>Strong — a crash stays contained</td>
+<td>Weak — a segfault kills all threads</td>
+</tr>
+<tr>
+<td>Switch cost</td>
+<td>Includes address-space switch</td>
+<td>Same address space, cheaper</td>
+</tr>
+</tbody>
+</table></div>
+<p>On Linux, the kernel schedules <strong>tasks</strong>; a thread is a task created with <code>clone()</code> that shares its parent's memory, and a process is a task that doesn't. That is why <code>ps -eLf</code> and <code>top -H</code> show each thread with its own ID.</p>
+<h3>Context switching</h3>
+<p>A context switch happens when a thread blocks (on I/O, a lock, <code>sleep</code>), when its time slice expires and the scheduler preempts it, or when a higher-priority task becomes runnable. The kernel:</p>
+<ol>
+<li>Saves the outgoing thread's registers, program counter and stack pointer.</li>
+<li>Picks the next runnable thread.</li>
+<li>If it belongs to a different process, switches the page tables (address space).</li>
+<li>Restores the incoming thread's registers and jumps back into its code.</li>
+</ol>
+<p><strong>Direct cost</strong> on modern Linux is typically on the order of a microsecond to a few microseconds. The larger <strong>indirect cost</strong> is that the new thread finds the L1/L2 caches and TLB filled with someone else's data, so it runs slowly for a while. Switching between processes can also flush TLB entries, though PCID support on x86-64 reduces that.</p>
+<p>Two kinds are worth distinguishing:</p>
+<ul>
+<li><strong>Voluntary</strong> — the thread blocked (I/O, lock, sleep). High counts are normal for I/O-bound services.</li>
+<li><strong>Involuntary</strong> — the thread was preempted while it still wanted CPU. High counts mean more runnable threads than cores.</li>
+</ul>
+<h3>Lightweight threads</h3>
+<p>Runtimes can multiplex many <strong>user-level threads</strong> onto few OS threads: Go goroutines, Java 21 virtual threads, Erlang processes. Switching between them happens in user space, without a kernel transition, and their stacks start small. Async/await (Node.js, Python <code>asyncio</code>, Rust <code>tokio</code>) achieves a similar effect with explicit suspension points. These do not remove OS context switches — the runtime's OS threads are still scheduled by the kernel — but they avoid one kernel thread per concurrent task.</p>11:Tf8c,<p>Per-process counters live in <code>/proc</code>:</p>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">$</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> grep</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> ctxt</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> /proc/4210/status</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">voluntary_ctxt_switches:</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">        182733</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">nonvoluntary_ctxt_switches:</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">     9041</span></span></code></pre>
+<p>Per-second rates per thread with <code>pidstat</code> (from the sysstat package):</p>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">$</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> pidstat</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -wt</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -p</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 4210</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 1</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  UID</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">   TGID</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">    TID</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">   cswch/s</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> nvcswch/s</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">  Command</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> 1000</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">   4210</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">      -</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">    850.00</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">     12.00</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">  java</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> 1000</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">      -</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">   4231</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">    310.00</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">      2.00</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">  |</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">__http-nio-1</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> 1000</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">      -</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">   4232</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">    295.00</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">      3.00</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">  |</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">__http-nio-2</span></span></code></pre>
+<p>System-wide, the <code>cs</code> column of <code>vmstat 1</code> shows total switches per second, and <code>r</code> shows runnable tasks. Rule of thumb: if <code>r</code> stays well above the core count and <strong>involuntary</strong> switches climb, you have more CPU-hungry threads than cores; reduce the thread pool or the work, not the time slice.</p>c:[["children",{"s":"__PAGE__","h":160,"d":{"r":["$","$2","c",{"children":[["$","$Lf",null,{"lesson":{"meta":{"id":"processes-and-threads","title":"Processes, threads and context switching","summary":"A process owns an address space and resources; threads are the schedulable units inside it — and switching between them has a real cost.","minutes":6,"level":"foundation","trackId":"cs-fundamentals","trackTitle":"Computer Science Fundamentals","moduleId":"csf-execution","moduleTitle":"Processes and execution","order":2,"concepts":[{"id":"process-vs-thread","name":"Process vs thread"},{"id":"context-switch-cost","name":"Context switch"},{"id":"user-level-threads","name":"User-level threads"}],"questionCount":4},"concepts":[{"id":"process-vs-thread","name":"Process vs thread","summary":"A process is an isolated address space plus resources; threads share that address space and each have their own stack and registers."},{"id":"context-switch-cost","name":"Context switch","summary":"The kernel saving one thread's CPU state and restoring another's, with direct costs in microseconds and indirect costs from cold caches."},{"id":"user-level-threads","name":"User-level threads","summary":"Runtime-scheduled lightweight threads (goroutines, Java virtual threads) multiplexed onto a small number of OS threads."}],"html":{"intro":"<p>A <strong>process</strong> is a running program with its own <strong>virtual address space</strong>, open file descriptors, environment and security identity. The OS isolates processes from each other: one process cannot read another's memory, and a crash in one does not take down the others.</p>\n<p>A <strong>thread</strong> is a sequence of execution inside a process — its own registers, program counter and stack — that the OS schedules onto a CPU core. All threads in a process share the same heap, globals and file descriptors. That makes communication between threads cheap (just read shared memory) but also dangerous (data races). When a core moves from running one thread to another, the kernel performs a <strong>context switch</strong>.</p>","why":"<p>Choosing between processes, threads and async/lightweight threads is a recurring design decision: worker models in web servers, Python's multiprocessing vs threading, how many threads a Java service should run, why Postgres uses a process per connection. Context switches are also a common hidden cost — a service with thousands of busy threads can spend a significant share of CPU switching rather than working, which shows up as high system CPU and poor tail latency.</p>","explanation":"$10","deepDives":[{"title":"fork, copy-on-write and why Postgres uses processes","html":"<p><code>fork()</code> creates a child process that initially shares all of the parent's physical pages, marked read-only. When either side writes to a page, the kernel copies just that page (<strong>copy-on-write</strong>). So <code>fork</code> is fast even for a large parent, but memory grows as the two diverge.</p>\n<p>PostgreSQL uses one backend <em>process</em> per connection, forked from the postmaster. Isolation is excellent — a crashing backend cannot corrupt another's private memory (though the postmaster then resets all backends to protect shared memory) — but each connection costs several MB and a process, which is why connection poolers like PgBouncer are standard. MySQL, by contrast, uses a thread per connection inside one process.</p>\n<p>Redis is a well-known user of <code>fork</code> for snapshots: the child writes the RDB file while the parent keeps serving, and copy-on-write means memory usage rises with the write rate during the snapshot.</p>"}],"example":{"title":"Measuring context switches on Linux","html":"$11"},"scenario":{"title":"The thread pool that was too big","html":"<p>A Java service doing CPU-heavy image resizing ran a 400-thread pool on an 8-core host, on the theory that more threads mean more throughput. Under load, throughput was lower than at 50 threads, p99 latency tripled, and <code>vmstat</code> showed a run queue around 300 and tens of thousands of context switches per second, mostly involuntary.</p>\n<p><strong>What happened:</strong> with only 8 cores, at most 8 threads could run at once. The other ~390 sat in the run queue and were constantly preempted, each switch evicting cache contents the previous thread had warmed. Each image also spent longer in flight, so more heap was live at once and GC worked harder.</p>\n<p><strong>The fix:</strong> size CPU-bound pools near the core count (here 8–10 threads) and put a bounded queue in front of them, rejecting excess work with backpressure. I/O-bound work went to a separate pool (later, virtual threads), because blocked threads do not compete for CPU.</p>"}},"misconceptions":[{"myth":"More threads always means more parallelism.","reality":"Only as many threads as there are cores can run simultaneously. Beyond that, CPU-bound threads just add context switches and cache pollution."},{"myth":"Threads in the same process each get their own copy of global variables.","reality":"Threads share the heap and globals. Only stacks, registers and explicitly thread-local storage are private."},{"myth":"Goroutines and virtual threads eliminate context switches.","reality":"They make switches between *tasks* cheap and user-space, but the runtime's OS threads are still scheduled and context-switched by the kernel."}],"questions":[{"id":"processes-and-threads-q1","type":"mcq","conceptId":"process-vs-thread","prompt":"Which of these do two threads in the same process NOT share?","options":[{"text":"The heap","explanation":"Heap memory is shared; any thread with a pointer can read or write an object."},{"text":"Open file descriptors","explanation":"File descriptors belong to the process. One thread can write to a socket another thread opened."},{"text":"Global variables","explanation":"Globals live in the shared address space; that is exactly why they need synchronization."},{"text":"The call stack","explanation":"Correct. Each thread has its own stack and register set so it can be executing a different function."}],"answer":3},{"id":"processes-and-threads-q2","type":"truefalse","conceptId":"context-switch-cost","prompt":"The main cost of a context switch is the few microseconds the kernel spends saving and restoring registers.","answer":false,"explanation":"False. The direct cost is small; the larger cost is usually indirect — the incoming thread starts with caches and TLB full of another thread's data."},{"id":"processes-and-threads-q3","type":"scenario","conceptId":"context-switch-cost","prompt":"A 16-core host shows a run queue (`r` in `vmstat`) of about 120 and rising involuntary context switches. Latency is poor. What is the most likely cause?","options":[{"text":"Far more CPU-bound threads are runnable than there are cores.","explanation":"Correct. Involuntary switches mean threads are being preempted while they still want CPU; the run queue confirms oversubscription."},{"text":"The service is waiting on slow disk I/O.","explanation":"Threads blocked on I/O are not runnable and cause *voluntary* switches, not involuntary ones."},{"text":"The time slice is too long.","explanation":"A shorter time slice would cause even more switches. The problem is the number of runnable threads."},{"text":"Lock contention between a few threads.","explanation":"Threads waiting on a lock block voluntarily and leave the run queue, so this would not produce a large run queue."}],"answer":0},{"id":"processes-and-threads-q4","type":"short","conceptId":"user-level-threads","prompt":"Why can a Go program run 100,000 goroutines when 100,000 OS threads would be impractical?","reference":"Goroutines are scheduled by the Go runtime onto a small number of OS threads, so switching between them happens in user space without a kernel transition. Each starts with a tiny, growable stack of a few KB instead of a large fixed reservation. OS threads each need kernel scheduling state and a full stack reservation.","keyPoints":["Multiplexed onto few OS threads (M:N scheduling)","Small growable stacks","Cheap user-space switches"]}],"takeaways":["A process is an isolated address space plus resources; threads are scheduled execution contexts that share it.","Threads communicate cheaply through shared memory, which is also why they need synchronization and why one crash kills all of them.","A context switch saves and restores CPU state; its hidden cost is cold caches and TLB.","Size CPU-bound thread pools near the core count; high involuntary switches and a long run queue mean oversubscription.","Goroutines, virtual threads and async runtimes multiplex many tasks onto few OS threads."],"prev":{"id":"memory-hierarchy","title":"The memory hierarchy","summary":"Registers, caches, RAM and SSD differ in latency by factors of a hundred or more — and cache lines and locality decide which one your code actually pays for.","minutes":5,"level":"foundation","trackId":"cs-fundamentals","trackTitle":"Computer Science Fundamentals","moduleId":"csf-hardware","moduleTitle":"Data and hardware","order":1,"concepts":[{"id":"memory-hierarchy-latencies","name":"Memory hierarchy latencies"},{"id":"cpu-cache-line","name":"Cache line"},{"id":"locality-of-reference","name":"Locality of reference"}],"questionCount":4},"next":{"id":"stack-vs-heap","title":"Stack vs heap","summary":"Two ways a program gets memory: cheap, automatic, per-thread stack frames, and flexible, longer-lived heap allocations that someone has to free.","minutes":5,"level":"foundation","trackId":"cs-fundamentals","trackTitle":"Computer Science Fundamentals","moduleId":"csf-memory-management","moduleTitle":"Memory management","order":3,"concepts":[{"id":"call-stack-frames","name":"Call stack and frames"},{"id":"heap-allocation","name":"Heap allocation"},{"id":"stack-escape-analysis","name":"Escape analysis"}],"questionCount":4}}}],["$L12","$L13"],"$L14"]}],"p":"$@15","v":null,"s":"$9"}}]]
+a:[["children",{"s":{"n":"lessonId","t":"d","k":"processes-and-threads","s":[]},"h":131168,"d":{"r":["$","$2","c",{"children":[null,["$","$L5",null,{"parallelRouterKey":"children","template":["$","$L6",null,{}]}]]}],"p":"$@b","v":"$8","s":"$9"},"c":"$Qc"}]]
+1:[["children",{"s":"lesson","h":262208,"d":{"r":["$","$2","c",{"children":[null,["$","$L5",null,{"parallelRouterKey":"children","template":["$","$L6",null,{}]}]]}],"p":"$@7","v":"$8","s":"$9"},"c":"$Qa"}]]
+0:{"t":{"t":{"s":"","h":262160,"c":"$Q1"},"h":{"r":["$","$2","h",{"children":[null,["$","$L17",null,{"children":[["$","meta","0",{"charSet":"utf-8"}],["$","meta","1",{"name":"viewport","content":"width=device-width, initial-scale=1, viewport-fit=cover"}],["$","meta","2",{"name":"theme-color","content":"#fafaf9"}]]}],["$","$L19",null,{"children":[["$","div",null,{"hidden":true,"children":["$","$1a",null,{"name":"Next.Metadata","children":[["$","title","0",{"children":"Processes, threads and context switching · Interval"}],["$","meta","1",{"name":"description","content":"A process owns an address space and resources; threads are the schedulable units inside it — and switching between them has a real cost."}],["$","meta","2",{"name":"application-name","content":"Interval"}],["$","link","3",{"rel":"manifest","href":"/interval/manifest.webmanifest"}],["$","meta","4",{"name":"mobile-web-app-capable","content":"yes"}],["$","meta","5",{"name":"apple-mobile-web-app-title","content":"Interval"}],["$","meta","6",{"name":"apple-mobile-web-app-status-bar-style","content":"default"}],["$","link","7",{"rel":"icon","href":"/interval/icons/icon.svg","type":"image/svg+xml"}],["$","link","8",{"rel":"apple-touch-icon","href":"/interval/icons/apple-touch-icon.png"}],["$","$L1b","9",{}]]}]}],null]}],["$","meta",null,{"name":"next-size-adjust","content":""}]]}],"p":"$@1c","v":null,"s":"$9"}},"u":"$@1d","b":"a2mI1l0v3YWsVSEoQni3t"}
+1e:I[97367,["$3","$4"],"OutletBoundary"]
+12:["$","script","script-0",{"src":"/interval/_next/static/chunks/2l-lq_3vfuv0m.js","async":true}]
+13:["$","script","script-1",{"src":"/interval/_next/static/chunks/0k2j9oqjeowls.js","async":true}]
+14:["$","$L1e",null,{"children":["$","$1a",null,{"name":"Next.MetadataOutlet","children":"$@1f"}]}]
+1d:true
+9:300
+1f:null
+9:C
+b:"$undefined"
+7:"$undefined"
+1c:"$undefined"
+15:"$undefined"

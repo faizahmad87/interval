@@ -1,0 +1,113 @@
+2:"$Sreact.fragment"
+3:"/interval/_next/static/chunks/0mldxys0qykzt.js"
+4:"/interval/_next/static/chunks/2dwtzskjcm7ts.js"
+5:I[39756,["$3","$4"],"default"]
+6:I[37457,["$3","$4"],"default"]
+d:"/interval/_next/static/chunks/2l-lq_3vfuv0m.js"
+e:"/interval/_next/static/chunks/0k2j9oqjeowls.js"
+f:I[81493,["$3","$4","$d","$e"],"LessonReader"]
+18:"ViewportBoundary"
+19:I[97367,["$3","$4"],"$18"]
+1a:"MetadataBoundary"
+1b:I[97367,["$3","$4"],"$1a"]
+1c:"$Sreact.suspense"
+1d:I[27201,["$3","$4"],"IconMark"]
+8:X
+8:C
+9:X
+10:Tf26,<h3>Why you can't "pick CA"</h3>
+<p>A partition is any situation where some nodes can't talk to others: a switch failure, a misconfigured firewall rule, a cloud AZ losing connectivity, or a node so slow (long GC pause) that others time it out. In a distributed system you cannot prevent these, only decide how to respond.</p>
+<p>So the popular "pick two of three" framing is misleading. A single-node database is "CA" only because it isn't distributed. Once data lives on more than one machine connected by a network, the only real question is <strong>what happens during a partition</strong>.</p>
+<h3>What a partition forces</h3>
+<p>Imagine two replicas, A and B, and the link between them breaks. A client writes <code>x = 2</code> to A. Another client reads <code>x</code> from B.</p>
+<figure class="mermaid-figure" data-mermaid="graph LR
+  C1[&#x22;Client 1: write x=2&#x22;] --> A[&#x22;Replica A (x=2)&#x22;]
+  A -.-|&#x22;partition&#x22;| B[&#x22;Replica B (x=1)&#x22;]
+  C2[&#x22;Client 2: read x&#x22;] --> B
+"><pre class="mermaid-source">graph LR
+  C1["Client 1: write x=2"] --> A["Replica A (x=2)"]
+  A -.-|"partition"| B["Replica B (x=1)"]
+  C2["Client 2: read x"] --> B
+</pre></figure>
+<p>B has exactly two options:</p>
+<ol>
+<li><strong>Refuse</strong> (error or block until the partition heals) → consistent, not available. This is <strong>CP</strong>.</li>
+<li><strong>Answer with <code>x = 1</code></strong> → available, but the read is stale. This is <strong>AP</strong>.</li>
+</ol>
+<p>There is no third option: B cannot know about a write it never received.</p>
+<h3>How CP and AP systems behave</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th></th>
+<th>CP behaviour during a partition</th>
+<th>AP behaviour during a partition</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Majority side</td>
+<td>Keeps serving reads and writes</td>
+<td>Keeps serving</td>
+</tr>
+<tr>
+<td>Minority side</td>
+<td>Rejects writes (and linearizable reads)</td>
+<td>Keeps serving, possibly stale</td>
+</tr>
+<tr>
+<td>After healing</td>
+<td>Nothing to reconcile</td>
+<td>Divergent writes must be merged</td>
+</tr>
+<tr>
+<td>Examples</td>
+<td>etcd, ZooKeeper, Consul, Spanner</td>
+<td>Cassandra/DynamoDB with low consistency levels, DNS, Riak</td>
+</tr>
+</tbody>
+</table></div>
+<p>CP systems typically use <strong>consensus</strong> (Raft, Paxos): a write commits only when a majority acknowledges it, so a minority side can never commit anything that conflicts.</p>
+<p>AP systems accept writes on both sides and later reconcile with <strong>last-write-wins</strong>, version vectors, or CRDTs. That is <strong>eventual consistency</strong>: replicas converge once they can communicate again.</p>
+<h3>Many systems are tunable</h3>
+<p>The label belongs to a <em>configuration</em>, not a product. Cassandra with <code>QUORUM</code> reads and writes behaves much more like CP for those operations; with <code>ONE</code> it is AP. MongoDB's behaviour depends on read and write concerns. Many systems are neither strictly CP nor AP — a PostgreSQL primary with async replicas and manual failover offers neither linearizability across replicas nor availability on the replica side for writes.</p>
+<h3>PACELC: the trade-off when nothing is broken</h3>
+<p>CAP only talks about partitions, which are rare. <strong>PACELC</strong> (Daniel Abadi, 2010) adds the everyday trade-off:</p>
+<blockquote>
+<p>if <strong>P</strong>artition, choose <strong>A</strong> or <strong>C</strong>; <strong>E</strong>lse, choose <strong>L</strong>atency or <strong>C</strong>onsistency.</p>
+</blockquote>
+<p>Even with a healthy network, strong consistency costs latency: a linearizable write must wait for a majority of replicas, possibly across regions. DynamoDB and Cassandra are typically described as <strong>PA/EL</strong> (favour availability and low latency); Spanner and etcd as <strong>PC/EC</strong>.</p>11:T407,<p>Both terms are narrower in the proof than in everyday use.</p>
+<p><strong>C is linearizability</strong>, not the "C" in ACID. ACID consistency is about application invariants (foreign keys, constraints). A system can be ACID-consistent on each node and still not linearizable across replicas.</p>
+<p><strong>A means every non-failed node responds</strong>, with no time bound, and without error. By that definition a CP system that answers from the majority side but returns errors on the minority side is "not available" — even though from the user's perspective it might be 99.99% available, because partitions are rare and most clients can reach the majority.</p>
+<p>This is why Brewer himself wrote in 2012 ("CAP Twelve Years Later") that "2 of 3" is misleading: the choice is only forced during partitions, it can be made per operation, and real systems sit on a spectrum. In practice it is more useful to ask "what consistency model does this operation give me, and what happens on the minority side of a partition?"</p>12:Te53,<p>A 3-node etcd cluster (Raft). Isolate node <code>etcd-3</code> from the other two with a firewall rule, then try to write through it:</p>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># On etcd-3, drop traffic to/from the other members</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">$</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> sudo</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> iptables</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -A</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> INPUT</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -s</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 10.0.0.11</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -j</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> DROP</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">$</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> sudo</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> iptables</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -A</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> INPUT</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -s</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 10.0.0.12</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -j</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> DROP</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">$</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> etcdctl</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> --endpoints=http://10.0.0.13:2379</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> put</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> feature_flag</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> on</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">Error:</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> context</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> deadline</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> exceeded</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># Same write via the majority side succeeds</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">$</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> etcdctl</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> --endpoints=http://10.0.0.11:2379</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> put</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> feature_flag</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> on</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">OK</span></span></code></pre>
+<p><code>etcd-3</code> can't reach a quorum (2 of 3), so it can't commit — it <strong>chooses consistency over availability</strong>. Reads are linearizable by default in etcd and also fail on the isolated node; <code>etcdctl get --consistency=s</code> (serializable) answers from local state and may be stale — an AP-style read the client opts into.</p>13:T46e,<p>A retailer is building a multi-region checkout. Two pieces of state:</p>
+<ul>
+<li><strong>Shopping cart.</strong> If a region is cut off, customers should still be able to add items. If two concurrent edits diverge, merging (union of items) is acceptable; a resurrected deleted item is a minor annoyance. → <strong>AP</strong> is the right choice: always accept writes, reconcile later. This is the original motivating example in Amazon's Dynamo paper.</li>
+<li><strong>Stock reservation for limited items.</strong> Overselling 500 units of a 100-unit drop costs real money and customer trust. → <strong>CP</strong>: reservations go through a strongly consistent store (single-leader with quorum, or a consensus-backed store). If a region can't reach the majority, checkout for those items fails with "try again" rather than accepting a reservation that might conflict.</li>
+</ul>
+<p><strong>The decision:</strong> the team did not pick one database "because it's AP" or "because it's CP". They classified each operation by the cost of a stale read or conflicting write versus the cost of an error, and chose per data type.</p>c:[["children",{"s":"__PAGE__","h":160,"d":{"r":["$","$2","c",{"children":[["$","$Lf",null,{"lesson":{"meta":{"id":"cap-theorem","title":"The CAP theorem","summary":"What CAP actually says, why 'pick two of three' is misleading, and how CP and AP systems behave when the network splits.","minutes":5,"level":"intermediate","trackId":"distributed-systems","trackTitle":"Distributed Systems","moduleId":"ds-consistency","moduleTitle":"Consistency and agreement","order":21,"concepts":[{"id":"cap-precise-statement","name":"CAP, stated precisely"},{"id":"cap-cp-vs-ap","name":"CP vs AP behaviour"},{"id":"pacelc","name":"PACELC"}],"questionCount":4},"concepts":[{"id":"cap-precise-statement","name":"CAP, stated precisely","summary":"During a network partition, a replicated system must either refuse some requests or risk returning stale or conflicting data."},{"id":"cap-cp-vs-ap","name":"CP vs AP behaviour","summary":"CP systems reject or block requests on the minority side of a partition; AP systems keep answering and reconcile later."},{"id":"pacelc","name":"PACELC","summary":"Extends CAP: if Partitioned, choose Availability or Consistency; Else, choose Latency or Consistency."}],"html":{"intro":"<p>The <strong>CAP theorem</strong> (Brewer's conjecture, proved by Gilbert and Lynch in 2002) says that a replicated data store cannot guarantee all three of these at once <strong>when the network is partitioned</strong>:</p>\n<ul>\n<li><strong>Consistency</strong> — specifically <em>linearizability</em>: every read sees the most recent completed write, as if there were one copy of the data.</li>\n<li><strong>Availability</strong> — every request to a non-failed node gets a non-error response.</li>\n<li><strong>Partition tolerance</strong> — the system keeps operating when messages between nodes are lost.</li>\n</ul>\n<p>Networks <em>do</em> partition, so partition tolerance isn't a choice. The real statement is: <strong>when a partition happens, you must choose between consistency and availability.</strong></p>","why":"<p>\"Is it CP or AP?\" comes up whenever you pick a database, design a multi-region system, or debug weird behaviour during a network incident. Misreading CAP leads to bad decisions — like assuming a \"CA\" database will keep working correctly through a network failure, or thinking an AP store is \"inconsistent all the time\". Understanding what CAP actually constrains tells you what your system will do in its worst moments.</p>","explanation":"$10","deepDives":[{"title":"What CAP's 'consistency' and 'availability' really mean","html":"$11"}],"example":{"title":"Watching a CP system refuse writes on the minority side","html":"$12"},"scenario":{"title":"Choosing a store for a shopping cart vs inventory","html":"$13"}},"misconceptions":[{"myth":"You pick any two of consistency, availability and partition tolerance.","reality":"Partitions happen whether you like it or not in a distributed system. The only real choice is what to give up *during* a partition: consistency or availability."},{"myth":"An AP system is inconsistent all the time.","reality":"Without a partition, AP systems usually converge within milliseconds. CAP only forces the trade-off during partitions; PACELC describes the latency-vs-consistency trade-off the rest of the time."},{"myth":"The C in CAP is the same as the C in ACID.","reality":"CAP's C is linearizability across replicas. ACID's C is about transactions preserving application invariants. They are unrelated properties."},{"myth":"A CP system is unavailable during any partition.","reality":"Only the minority side refuses requests. Clients that can reach a majority of nodes keep working normally."}],"questions":[{"id":"cap-theorem-q1","type":"mcq","conceptId":"cap-precise-statement","prompt":"Which statement best captures the CAP theorem?","options":[{"text":"A distributed system can guarantee at most two of consistency, availability and partition tolerance at all times.","explanation":"The common framing, but misleading. The trade-off is only forced while a partition is happening, and giving up partition tolerance isn't a real option."},{"text":"Strongly consistent systems are always slower than eventually consistent ones.","explanation":"That is closer to the 'Else' half of PACELC, and even then it's a tendency, not what CAP states."},{"text":"During a network partition, a replicated system must either reject some requests or risk returning stale data.","explanation":"Correct. A node that can't reach the others must either refuse (keep consistency) or answer from its own possibly stale state (keep availability)."},{"text":"A system that uses consensus cannot tolerate any network partitions.","explanation":"Consensus systems tolerate partitions: the majority side keeps working. They sacrifice availability on the minority side."}],"answer":2},{"id":"cap-theorem-q2","type":"truefalse","conceptId":"cap-cp-vs-ap","prompt":"In a 5-node Raft cluster split into groups of 3 and 2, the group of 3 can continue to accept writes.","answer":true,"explanation":"True. 3 of 5 is a majority, so that side can elect a leader and commit. The side with 2 nodes cannot reach quorum and will reject writes — CP behaviour."},{"id":"cap-theorem-q3","type":"scenario","conceptId":"cap-cp-vs-ap","prompt":"You're storing distributed locks that guarantee only one worker processes a given job at a time. A network partition is possible. What should the lock store do on the minority side?","options":[{"text":"Grant the lock from local state so workers aren't blocked.","explanation":"That's AP behaviour. Both sides could grant the same lock, so two workers run the job at once — the exact thing the lock exists to prevent."},{"text":"Refuse to grant locks until it can reach a majority.","explanation":"Correct. Mutual exclusion requires a single agreed-upon answer, so a lock service must be CP (as etcd, ZooKeeper and Consul are). Jobs wait instead of running twice."},{"text":"Grant the lock and resolve the conflict with last-write-wins after the partition heals.","explanation":"By the time the partition heals, both workers have already done the work. Reconciliation can't undo side effects."}],"answer":1},{"id":"cap-theorem-q4","type":"short","conceptId":"pacelc","prompt":"What does PACELC add to CAP, and why does it matter for a system that rarely sees partitions?","reference":"PACELC says that even when there is no partition, a replicated system trades latency against consistency. Strong consistency requires coordinating with other replicas, often a majority, before responding, which adds round trips. Since partitions are rare, this latency-vs-consistency trade-off is the one you pay on every request.","keyPoints":["Else branch: latency vs consistency without a partition","Strong consistency needs coordination round trips","This cost applies to every request, not just during failures"]}],"takeaways":["CAP: during a network partition, a replicated system must choose between consistency (linearizability) and availability.","Partition tolerance isn't optional in a distributed system, so 'CA' is not a real option.","CP systems refuse requests on the minority side; AP systems keep answering and reconcile later.","CP vs AP is often a per-operation or per-configuration choice, not a property of a product.","PACELC adds the everyday trade-off: without a partition, stronger consistency costs latency."],"prev":{"id":"replication","title":"Replication","summary":"Keeping copies of the same data on several machines: how leader-follower works, what async replication costs you, and why failover is the hard part.","minutes":6,"level":"intermediate","trackId":"distributed-systems","trackTitle":"Distributed Systems","moduleId":"ds-data-across-machines","moduleTitle":"Data across machines","order":20,"concepts":[{"id":"leader-follower-replication","name":"Leader-follower replication"},{"id":"sync-vs-async-replication","name":"Synchronous vs asynchronous replication"},{"id":"replication-lag-read-your-writes","name":"Replication lag and read-your-writes"},{"id":"replication-failover","name":"Failover"}],"questionCount":4},"next":{"id":"idempotency","title":"Idempotency","summary":"Making an operation safe to run twice, so retries and duplicate deliveries don't charge a customer twice.","minutes":5,"level":"intermediate","trackId":"distributed-systems","trackTitle":"Distributed Systems","moduleId":"ds-reliability","moduleTitle":"Reliability on an unreliable network","order":22,"concepts":[{"id":"idempotent-operation","name":"Idempotent operation"},{"id":"idempotency-key","name":"Idempotency key"},{"id":"at-least-once-dedup","name":"At-least-once delivery and deduplication"}],"questionCount":4}}}],["$L14","$L15"],"$L16"]}],"p":"$@17","v":null,"s":"$9"}}]]
+a:[["children",{"s":{"n":"lessonId","t":"d","k":"cap-theorem","s":[]},"h":131168,"d":{"r":["$","$2","c",{"children":[null,["$","$L5",null,{"parallelRouterKey":"children","template":["$","$L6",null,{}]}]]}],"p":"$@b","v":"$8","s":"$9"},"c":"$Qc"}]]
+1:[["children",{"s":"lesson","h":262208,"d":{"r":["$","$2","c",{"children":[null,["$","$L5",null,{"parallelRouterKey":"children","template":["$","$L6",null,{}]}]]}],"p":"$@7","v":"$8","s":"$9"},"c":"$Qa"}]]
+0:{"t":{"t":{"s":"","h":262160,"c":"$Q1"},"h":{"r":["$","$2","h",{"children":[null,["$","$L19",null,{"children":[["$","meta","0",{"charSet":"utf-8"}],["$","meta","1",{"name":"viewport","content":"width=device-width, initial-scale=1, viewport-fit=cover"}],["$","meta","2",{"name":"theme-color","content":"#fafaf9"}]]}],["$","$L1b",null,{"children":[["$","div",null,{"hidden":true,"children":["$","$1c",null,{"name":"Next.Metadata","children":[["$","title","0",{"children":"The CAP theorem · Interval"}],["$","meta","1",{"name":"description","content":"What CAP actually says, why 'pick two of three' is misleading, and how CP and AP systems behave when the network splits."}],["$","meta","2",{"name":"application-name","content":"Interval"}],["$","link","3",{"rel":"manifest","href":"/interval/manifest.webmanifest"}],["$","meta","4",{"name":"mobile-web-app-capable","content":"yes"}],["$","meta","5",{"name":"apple-mobile-web-app-title","content":"Interval"}],["$","meta","6",{"name":"apple-mobile-web-app-status-bar-style","content":"default"}],["$","link","7",{"rel":"icon","href":"/interval/icons/icon.svg","type":"image/svg+xml"}],["$","link","8",{"rel":"apple-touch-icon","href":"/interval/icons/apple-touch-icon.png"}],["$","$L1d","9",{}]]}]}],null]}],["$","meta",null,{"name":"next-size-adjust","content":""}]]}],"p":"$@1e","v":null,"s":"$9"}},"u":"$@1f","b":"a2mI1l0v3YWsVSEoQni3t"}
+20:I[97367,["$3","$4"],"OutletBoundary"]
+14:["$","script","script-0",{"src":"/interval/_next/static/chunks/2l-lq_3vfuv0m.js","async":true}]
+15:["$","script","script-1",{"src":"/interval/_next/static/chunks/0k2j9oqjeowls.js","async":true}]
+16:["$","$L20",null,{"children":["$","$1c",null,{"name":"Next.MetadataOutlet","children":"$@21"}]}]
+1f:true
+9:300
+21:null
+9:C
+b:"$undefined"
+7:"$undefined"
+1e:"$undefined"
+17:"$undefined"

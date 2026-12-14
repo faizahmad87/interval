@@ -1,0 +1,128 @@
+2:"$Sreact.fragment"
+3:"/interval/_next/static/chunks/0mldxys0qykzt.js"
+4:"/interval/_next/static/chunks/2dwtzskjcm7ts.js"
+5:I[39756,["$3","$4"],"default"]
+6:I[37457,["$3","$4"],"default"]
+d:"/interval/_next/static/chunks/2l-lq_3vfuv0m.js"
+e:"/interval/_next/static/chunks/0k2j9oqjeowls.js"
+f:I[81493,["$3","$4","$d","$e"],"LessonReader"]
+18:"ViewportBoundary"
+19:I[97367,["$3","$4"],"$18"]
+1a:"MetadataBoundary"
+1b:I[97367,["$3","$4"],"$1a"]
+1c:"$Sreact.suspense"
+1d:I[27201,["$3","$4"],"IconMark"]
+8:X
+8:C
+9:X
+10:Tac2,<h3>The levels and their rough costs</h3>
+<p>Numbers vary by CPU generation and vendor; treat these as orders of magnitude for a modern server or laptop core.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Level</th>
+<th>Typical size</th>
+<th>Rough latency</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Register</td>
+<td>~a few hundred bytes per core</td>
+<td>~0.3 ns (1 cycle)</td>
+</tr>
+<tr>
+<td>L1 data cache</td>
+<td>32–64 KB per core</td>
+<td>~1 ns (4–5 cycles)</td>
+</tr>
+<tr>
+<td>L2 cache</td>
+<td>256 KB – 2 MB per core</td>
+<td>~3–5 ns</td>
+</tr>
+<tr>
+<td>L3 cache</td>
+<td>8 – 100+ MB, shared</td>
+<td>~10–20 ns</td>
+</tr>
+<tr>
+<td>DRAM (main memory)</td>
+<td>GBs</td>
+<td>~60–100 ns</td>
+</tr>
+<tr>
+<td>NVMe SSD (random read)</td>
+<td>TBs</td>
+<td>~10–100 µs</td>
+</tr>
+<tr>
+<td>Spinning disk (seek)</td>
+<td>TBs</td>
+<td>~5–10 ms</td>
+</tr>
+</tbody>
+</table></div>
+<p>A useful mental scale: if an L1 hit took 1 second, a RAM access would take one to two minutes and an SSD read would take somewhere between a few hours and a day.</p>
+<h3>Cache lines</h3>
+<p>Memory moves between RAM and cache in <strong>cache lines</strong> — 64 bytes on x86-64 and most ARM server cores (Apple M-series uses 128-byte lines). Reading one <code>int</code> brings its 15 neighbours along for free. Consequences:</p>
+<ul>
+<li>Iterating an array of 4-byte ints costs about one miss per 16 elements.</li>
+<li>Following pointers through a linked list can cost one miss per node, because nodes are scattered across the heap.</li>
+<li>Two threads writing different variables that share one line force that line to bounce between cores (<strong>false sharing</strong>).</li>
+</ul>
+<h3>Locality</h3>
+<p>Caches work because real programs exhibit:</p>
+<ul>
+<li><strong>Temporal locality</strong> — data used recently will likely be used again soon (loop counters, hot objects).</li>
+<li><strong>Spatial locality</strong> — data near recently used data will likely be used soon (array elements, struct fields).</li>
+</ul>
+<p>Hardware <strong>prefetchers</strong> detect sequential and strided access patterns and load lines before you ask, which is why a linear scan over a large array can run close to memory bandwidth while random access cannot.</p>
+<h3>Practical rules</h3>
+<ol>
+<li>Prefer contiguous data (arrays, slices, <code>Vec</code>, struct-of-arrays for hot loops) over pointer-chasing structures.</li>
+<li>Iterate in memory order — row by row for row-major arrays in C, Go, Rust, NumPy defaults.</li>
+<li>Keep hot data small: fewer bytes per item means more items per line and per cache.</li>
+<li>Batch I/O. One SSD read is worth thousands of RAM accesses; one cross-region network round trip (tens of ms) is worth far more.</li>
+</ol>11:Tc7b,<p>Caches keep cores coherent per <strong>line</strong>, not per variable. If thread A writes <code>counters[0]</code> and thread B writes <code>counters[1]</code>, and both live in the same 64-byte line, each write invalidates the other core's copy. The line ping-pongs between cores and throughput can collapse, even though the threads never touch the same variable.</p>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">// Bad: per-worker counters packed together</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">type</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> Stats</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> struct</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">{ hits [</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">8</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">]</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">int64</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> }</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">// Better: pad each counter to its own cache line</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">type</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> paddedCounter</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> struct</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> {</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    n </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">int64</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    _ [</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">56</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">]</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">byte</span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"> // 8 + 56 = 64 bytes</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">}</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">type</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> Stats</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> struct</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">{ hits [</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">8</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">]</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">paddedCounter</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> }</span></span></code></pre>
+<p>Java offers <code>@Contended</code> (JDK-internal, needs a JVM flag for user code), and C++17 has <code>std::hardware_destructive_interference_size</code>. Only pad after a profiler shows contention — padding wastes cache.</p>12:T1183,<p>Summing a 4096 × 4096 matrix of <code>int32</code> (64 MB — larger than L3) in C or Go, stored row-major:</p>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">// Row-major: walks memory sequentially</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">for</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> i </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">:=</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 0</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">; i </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">&#x3C;</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> n; i</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">++</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> {</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">    for</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> j </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">:=</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 0</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">; j </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">&#x3C;</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> n; j</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">++</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> {</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">        sum </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">+=</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> m[i][j]</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    }</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">}</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">// Column-major: jumps 16 KB between consecutive accesses</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">for</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> j </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">:=</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 0</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">; j </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">&#x3C;</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> n; j</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">++</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> {</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">    for</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> i </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">:=</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 0</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">; i </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">&#x3C;</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> n; i</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">++</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> {</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">        sum </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">+=</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> m[i][j]</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    }</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">}</span></span></code></pre>
+<p>Both loops do exactly 16.7 million additions. The row-major loop uses every byte of each 64-byte line and lets the prefetcher stream data. The column-major loop uses 4 bytes of each line it loads and evicts it long before returning for the neighbour. On typical hardware the column-major version is several times slower — commonly 3–10×, depending on the CPU and whether the compiler vectorizes the row loop. Measure on your machine; the gap is the cost of cache misses.</p>13:T429,<p>A pricing service kept a <code>HashMap&#x3C;String, Price></code> of 20 million entries in a JVM heap to avoid database calls. Lookups were "O(1)", yet p99 latency was worse than expected and CPU profiles showed most time stalled in map lookups.</p>
+<p><strong>What happened:</strong> each lookup hashed the key, loaded the bucket array slot, followed a pointer to the entry, another to the key <code>String</code> (and its backing array) for the equality check, and another to the <code>Price</code> object. That is four or five dependent cache misses at ~100 ns each — roughly half a microsecond per lookup, before any business logic, and the GC had to trace all those objects too.</p>
+<p><strong>The fix:</strong> the team replaced the map with sorted primitive arrays (<code>long[] skuIds</code>, <code>int[] cents</code>) and binary search, keyed by a numeric SKU. Fewer objects, contiguous memory, far fewer misses per lookup, and a much smaller heap. The lesson: big-O hides the constant, and on modern hardware the constant is mostly memory access.</p>c:[["children",{"s":"__PAGE__","h":160,"d":{"r":["$","$2","c",{"children":[["$","$Lf",null,{"lesson":{"meta":{"id":"memory-hierarchy","title":"The memory hierarchy","summary":"Registers, caches, RAM and SSD differ in latency by factors of a hundred or more — and cache lines and locality decide which one your code actually pays for.","minutes":5,"level":"foundation","trackId":"cs-fundamentals","trackTitle":"Computer Science Fundamentals","moduleId":"csf-hardware","moduleTitle":"Data and hardware","order":1,"concepts":[{"id":"memory-hierarchy-latencies","name":"Memory hierarchy latencies"},{"id":"cpu-cache-line","name":"Cache line"},{"id":"locality-of-reference","name":"Locality of reference"}],"questionCount":4},"concepts":[{"id":"memory-hierarchy-latencies","name":"Memory hierarchy latencies","summary":"Each level down the hierarchy is larger and slower, from about a nanosecond in L1 to tens of microseconds on an SSD."},{"id":"cpu-cache-line","name":"Cache line","summary":"The fixed-size block (64 bytes on x86-64) in which data moves between RAM and the CPU caches."},{"id":"locality-of-reference","name":"Locality of reference","summary":"Programs tend to reuse recent data (temporal) and touch nearby data (spatial), which is what makes caches effective."}],"html":{"intro":"<p>Fast memory is small and expensive; large memory is slow and cheap. So a computer stacks several layers: a few hundred bytes of <strong>registers</strong>, tens of KB of <strong>L1 cache</strong>, around a megabyte of <strong>L2</strong>, tens of MB of shared <strong>L3</strong>, gigabytes of <strong>RAM</strong>, and terabytes of <strong>SSD</strong>. Each step down is roughly 3–100× slower than the one above.</p>\n<p>The CPU never fetches a single byte from RAM. It fetches a whole <strong>cache line</strong> — 64 bytes on x86-64 — and keeps recently used lines in cache. Code that touches memory sequentially and reuses what it just loaded (good <strong>locality</strong>) runs out of cache; code that jumps around randomly pays the RAM price on almost every access.</p>","why":"<p>A main-memory access costs roughly 100 ns — around 300–400 instructions' worth of time on a modern core. For data-heavy code, cache misses, not arithmetic, usually determine speed. This explains why arrays beat linked lists in practice despite equal big-O, why columnar databases scan fast, why a \"harmless\" shared counter can kill multi-threaded throughput, and why an extra round trip to disk or network dwarfs any in-process optimization.</p>","explanation":"$10","deepDives":[{"title":"False sharing","html":"$11"}],"example":{"title":"Same work, different access order","html":"$12"},"scenario":{"title":"The cache that made the service slower","html":"$13"}},"misconceptions":[{"myth":"Two O(n) traversals take about the same time regardless of data structure.","reality":"An array scan and a linked-list walk are both O(n), but the list can be several times slower because each node is a likely cache miss."},{"myth":"RAM is fast, so in-memory means everything is effectively free.","reality":"A DRAM access is roughly 100 ns — around a hundred times slower than an L1 hit. Memory-bound code spends most of its time waiting."},{"myth":"Threads writing different variables cannot slow each other down.","reality":"If those variables share a cache line, coherence traffic forces the line between cores (false sharing), which can severely reduce throughput."}],"questions":[{"id":"memory-hierarchy-q1","type":"mcq","conceptId":"memory-hierarchy-latencies","prompt":"Roughly how much slower is a main-memory (DRAM) access than an L1 cache hit on a modern CPU?","options":[{"text":"About 2×","explanation":"Far too small; that is closer to the gap between L1 and L2."},{"text":"About 1,000,000×","explanation":"That is closer to the gap between L1 and a spinning-disk seek (milliseconds)."},{"text":"About 10,000×","explanation":"That is closer to the ratio between L1 and an SSD read (tens of microseconds)."},{"text":"About 100×","explanation":"Correct. L1 is around 1 ns and DRAM around 60–100 ns."}],"answer":3},{"id":"memory-hierarchy-q2","type":"truefalse","conceptId":"cpu-cache-line","prompt":"When a program reads a single 4-byte integer that is not in cache, an x86-64 CPU loads just those 4 bytes from RAM.","answer":false,"explanation":"False. Data moves in whole cache lines — 64 bytes on x86-64 — so the neighbouring bytes come along, which is what makes sequential access cheap."},{"id":"memory-hierarchy-q3","type":"scenario","conceptId":"locality-of-reference","prompt":"A hot loop iterates over 1 million `Order` objects but only reads each order's `total` field. Each object is about 200 bytes. What change most improves cache behaviour?","options":[{"text":"Store the totals in their own contiguous array and loop over that.","explanation":"Correct. A struct-of-arrays layout puts 16 totals in each 64-byte line instead of one total per 200-byte object, cutting the memory traffic dramatically."},{"text":"Parallelize the loop across all cores.","explanation":"It may help some, but every core still pulls in mostly-useless bytes and you may become memory-bandwidth bound. It does not fix the layout."},{"text":"Replace the list with a hash map keyed by order ID.","explanation":"A hash map adds indirection and scatters entries; it makes a full scan worse, not better."},{"text":"Mark the field as `volatile` so it is always read fresh.","explanation":"`volatile` concerns visibility between threads and can prevent optimizations; it does nothing for locality."}],"answer":0},{"id":"memory-hierarchy-q4","type":"short","conceptId":"locality-of-reference","prompt":"Explain why iterating over an array is usually much faster than iterating over a linked list of the same length.","reference":"Array elements are contiguous, so each cache line holds several elements and the hardware prefetcher can load upcoming lines ahead of time. Linked-list nodes are scattered across the heap, and each next pointer must be loaded before the following address is known, so every node can be a dependent cache miss costing roughly 100 ns.","keyPoints":["Contiguous memory: many elements per cache line","Prefetcher handles sequential access","Pointer chasing causes dependent misses"]}],"takeaways":["Each level of the hierarchy is larger and slower: roughly 1 ns for L1, 100 ns for RAM, tens of µs for SSD.","Data moves in cache lines (64 bytes on x86-64), so neighbouring bytes are free once one is loaded.","Sequential, contiguous access exploits spatial locality and prefetching; pointer chasing defeats both.","For data-heavy code, count cache misses, not just operations — big-O hides the memory constant."],"prev":{"id":"number-systems-and-binary","title":"Number systems and binary","summary":"Binary, hex and two's complement: how integers are really stored, and why that explains bit flags and overflow bugs.","minutes":5,"level":"foundation","trackId":"cs-fundamentals","trackTitle":"Computer Science Fundamentals","moduleId":"csf-hardware","moduleTitle":"Data and hardware","order":0,"concepts":[{"id":"binary-hex-representation","name":"Binary and hexadecimal"},{"id":"twos-complement","name":"Two's complement"},{"id":"fixed-width-integer-overflow","name":"Integer overflow"},{"id":"bitmask-flags","name":"Bit flags and masks"}],"questionCount":4},"next":{"id":"processes-and-threads","title":"Processes, threads and context switching","summary":"A process owns an address space and resources; threads are the schedulable units inside it — and switching between them has a real cost.","minutes":6,"level":"foundation","trackId":"cs-fundamentals","trackTitle":"Computer Science Fundamentals","moduleId":"csf-execution","moduleTitle":"Processes and execution","order":2,"concepts":[{"id":"process-vs-thread","name":"Process vs thread"},{"id":"context-switch-cost","name":"Context switch"},{"id":"user-level-threads","name":"User-level threads"}],"questionCount":4}}}],["$L14","$L15"],"$L16"]}],"p":"$@17","v":null,"s":"$9"}}]]
+a:[["children",{"s":{"n":"lessonId","t":"d","k":"memory-hierarchy","s":[]},"h":131168,"d":{"r":["$","$2","c",{"children":[null,["$","$L5",null,{"parallelRouterKey":"children","template":["$","$L6",null,{}]}]]}],"p":"$@b","v":"$8","s":"$9"},"c":"$Qc"}]]
+1:[["children",{"s":"lesson","h":262208,"d":{"r":["$","$2","c",{"children":[null,["$","$L5",null,{"parallelRouterKey":"children","template":["$","$L6",null,{}]}]]}],"p":"$@7","v":"$8","s":"$9"},"c":"$Qa"}]]
+0:{"t":{"t":{"s":"","h":262160,"c":"$Q1"},"h":{"r":["$","$2","h",{"children":[null,["$","$L19",null,{"children":[["$","meta","0",{"charSet":"utf-8"}],["$","meta","1",{"name":"viewport","content":"width=device-width, initial-scale=1, viewport-fit=cover"}],["$","meta","2",{"name":"theme-color","content":"#fafaf9"}]]}],["$","$L1b",null,{"children":[["$","div",null,{"hidden":true,"children":["$","$1c",null,{"name":"Next.Metadata","children":[["$","title","0",{"children":"The memory hierarchy · Interval"}],["$","meta","1",{"name":"description","content":"Registers, caches, RAM and SSD differ in latency by factors of a hundred or more — and cache lines and locality decide which one your code actually pays for."}],["$","meta","2",{"name":"application-name","content":"Interval"}],["$","link","3",{"rel":"manifest","href":"/interval/manifest.webmanifest"}],["$","meta","4",{"name":"mobile-web-app-capable","content":"yes"}],["$","meta","5",{"name":"apple-mobile-web-app-title","content":"Interval"}],["$","meta","6",{"name":"apple-mobile-web-app-status-bar-style","content":"default"}],["$","link","7",{"rel":"icon","href":"/interval/icons/icon.svg","type":"image/svg+xml"}],["$","link","8",{"rel":"apple-touch-icon","href":"/interval/icons/apple-touch-icon.png"}],["$","$L1d","9",{}]]}]}],null]}],["$","meta",null,{"name":"next-size-adjust","content":""}]]}],"p":"$@1e","v":null,"s":"$9"}},"u":"$@1f","b":"a2mI1l0v3YWsVSEoQni3t"}
+20:I[97367,["$3","$4"],"OutletBoundary"]
+14:["$","script","script-0",{"src":"/interval/_next/static/chunks/2l-lq_3vfuv0m.js","async":true}]
+15:["$","script","script-1",{"src":"/interval/_next/static/chunks/0k2j9oqjeowls.js","async":true}]
+16:["$","$L20",null,{"children":["$","$1c",null,{"name":"Next.MetadataOutlet","children":"$@21"}]}]
+1f:true
+9:300
+21:null
+9:C
+b:"$undefined"
+7:"$undefined"
+1e:"$undefined"
+17:"$undefined"

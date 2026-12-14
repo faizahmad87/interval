@@ -1,0 +1,133 @@
+2:"$Sreact.fragment"
+3:"/interval/_next/static/chunks/0mldxys0qykzt.js"
+4:"/interval/_next/static/chunks/2dwtzskjcm7ts.js"
+5:I[39756,["$3","$4"],"default"]
+6:I[37457,["$3","$4"],"default"]
+d:"/interval/_next/static/chunks/2l-lq_3vfuv0m.js"
+e:"/interval/_next/static/chunks/0k2j9oqjeowls.js"
+f:I[81493,["$3","$4","$d","$e"],"LessonReader"]
+16:"ViewportBoundary"
+17:I[97367,["$3","$4"],"$16"]
+18:"MetadataBoundary"
+19:I[97367,["$3","$4"],"$18"]
+1a:"$Sreact.suspense"
+1b:I[27201,["$3","$4"],"IconMark"]
+8:X
+8:C
+9:X
+10:T1175,<h3>The three core object types</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Object</th>
+<th>Contains</th>
+<th>Analogy</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>blob</strong></td>
+<td>Raw file contents. No filename, no permissions</td>
+<td>A file's bytes</td>
+</tr>
+<tr>
+<td><strong>tree</strong></td>
+<td>Entries of (mode, type, hash, name) pointing at blobs and subtrees</td>
+<td>A directory listing</td>
+</tr>
+<tr>
+<td><strong>commit</strong></td>
+<td>One root tree hash, zero or more parent hashes, author, committer, message</td>
+<td>A labelled snapshot</td>
+</tr>
+</tbody>
+</table></div>
+<p>(A fourth type, the annotated <strong>tag</strong> object, holds a target hash plus tagger and message.)</p>
+<p>Each object's ID is a hash of its type, size and content: SHA-1 by default, with SHA-256 repositories supported in newer Git versions. Consequences:</p>
+<ul>
+<li><strong>Identical content is stored once.</strong> Two files with the same bytes, anywhere in history, share a blob.</li>
+<li><strong>Objects are immutable.</strong> Changing anything produces a new hash, so a new object.</li>
+<li><strong>A commit hash covers the whole history.</strong> It includes the tree hash and the parent hashes, which include <em>their</em> trees and parents, and so on.</li>
+</ul>
+<figure class="mermaid-figure" data-mermaid="graph LR
+  MAIN[&#x22;refs/heads/main&#x22;] --> C2[&#x22;commit 81cd31f&#x22;]
+  HEAD[&#x22;HEAD&#x22;] --> MAIN
+  C2 --> C1[&#x22;commit 0c401bd&#x22;]
+  C2 --> T2[&#x22;tree f668e64&#x22;]
+  C1 --> T1[&#x22;tree e67968b&#x22;]
+  T2 --> B2[&#x22;blob README v2&#x22;]
+  T2 --> S[&#x22;tree src (shared)&#x22;]
+  T1 --> S
+  T1 --> B1[&#x22;blob README v1&#x22;]
+"><pre class="mermaid-source">graph LR
+  MAIN["refs/heads/main"] --> C2["commit 81cd31f"]
+  HEAD["HEAD"] --> MAIN
+  C2 --> C1["commit 0c401bd"]
+  C2 --> T2["tree f668e64"]
+  C1 --> T1["tree e67968b"]
+  T2 --> B2["blob README v2"]
+  T2 --> S["tree src (shared)"]
+  T1 --> S
+  T1 --> B1["blob README v1"]
+</pre></figure>
+<p>The second commit changed only README, so it reuses the unchanged <code>src</code> tree object.</p>
+<h3>Where it lives</h3>
+<p>Loose objects are zlib-compressed files under <code>.git/objects/ab/cdef...</code> (first two hex characters as a directory). Periodically, <code>git gc</code> packs them into <code>.git/objects/pack/*.pack</code> files, which use delta compression between similar objects. So snapshots are the <em>logical</em> model; deltas are a storage optimisation.</p>
+<h3>Refs and HEAD</h3>
+<ul>
+<li>A <strong>branch</strong> is a file such as <code>.git/refs/heads/main</code> (or an entry in <code>.git/packed-refs</code>) containing a commit hash.</li>
+<li>A <strong>tag</strong> lives under <code>refs/tags/</code>; unlike a branch it doesn't move when you commit.</li>
+<li><strong>HEAD</strong> is usually a <em>symbolic</em> ref: <code>ref: refs/heads/main</code>. Committing writes a new commit whose parent is the current one, then moves the branch HEAD points to. If HEAD holds a raw hash instead, you're in <strong>detached HEAD</strong> state and new commits aren't on any branch.</li>
+</ul>
+<h3>What the history commands really do</h3>
+<ul>
+<li><strong><code>git merge feature</code></strong>: if <code>main</code> is an ancestor of <code>feature</code>, it simply moves <code>main</code> forward (<strong>fast-forward</strong>). Otherwise it creates a new commit with <strong>two parents</strong> and moves <code>main</code> to it. Existing commits are untouched.</li>
+<li><strong><code>git rebase main</code></strong> (on <code>feature</code>): for each commit unique to <code>feature</code>, it replays the change on top of <code>main</code>, creating <strong>new commits</strong> with new parents and therefore new hashes, then moves <code>feature</code> to the last one. The old commits still exist, unreferenced.</li>
+<li><strong><code>git reset &#x3C;commit></code></strong>: moves the current branch ref to <code>&#x3C;commit></code>. <code>--soft</code> stops there; <code>--mixed</code> (default) also resets the index; <code>--hard</code> also overwrites the working tree. Only <code>--hard</code> can destroy <em>uncommitted</em> work.</li>
+</ul>
+<p>Every time a ref moves, Git records the old and new values in the <strong>reflog</strong> (<code>.git/logs/</code>). Unreachable objects are only pruned by garbage collection, and by default reflog entries keep things reachable for roughly 30 to 90 days.</p>11:T217b,<p>In a fresh repository with <code>README.md</code> and <code>src/app.js</code> committed:</p>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">$</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> cat</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> .git/HEAD</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">ref:</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> refs/heads/main</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">$</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> cat</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> .git/refs/heads/main</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">0c401bd238409b8ec387094e0288f1ba37945e26</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">$</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> git</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> cat-file</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -t</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> 0c401bd</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">commit</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">$</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> git</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> cat-file</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -p</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> 0c401bd</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">tree</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> e67968bfc2d22af99ea087a661a5f119b1e7cce4</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">author</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> Ada</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> Lovelace</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> &#x3C;</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">ada@example.co</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">m</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">></span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 1735689600</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> +0000</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">committer</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> Ada</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> Lovelace</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> &#x3C;</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">ada@example.co</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">m</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">></span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> 1735689600</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> +0000</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">Initial</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> commit</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">$</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> git</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> cat-file</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -p</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> e67968b</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">100644</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> blob</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> ce013625030ba8dba906f756967f9e9ca394464a</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">	README.md</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">040000</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> tree</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> d147b77712efd2da9d7b3619f3c2782e3a81c587</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">	src</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">$</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> git</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> cat-file</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -p</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> ce01362</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">hello</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">$</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> echo</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> "hello"</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> |</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> git</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> hash-object</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> --stdin</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">ce013625030ba8dba906f756967f9e9ca394464a</span></span></code></pre>
+<p>The blob hash depends only on the content: any Git repository anywhere that stores a file containing <code>hello\n</code> uses that same blob ID. The root commit has no <code>parent</code> line; the next commit would have <code>parent 0c401bd...</code>.</p>
+<p>Now undo a commit and get it back:</p>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">$</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> git</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> reset</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> --hard</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> HEAD~1</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">$</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> git</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> reflog</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">0c401bd</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> HEAD@{</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">0</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">}:</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> reset:</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> moving</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> to</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> HEAD~1</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">81cd31f</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> HEAD@{</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">1</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">}:</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> commit:</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> Expand</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> README</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">$</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> git</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> reset</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> --hard</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> 81cd31f</span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">   # the commit object was never deleted</span></span></code></pre>c:[["children",{"s":"__PAGE__","h":160,"d":{"r":["$","$2","c",{"children":[["$","$Lf",null,{"lesson":{"meta":{"id":"git-internals","title":"Git internals: objects and refs","summary":"Git is a content-addressed store of blobs, trees and commits plus a few movable pointers; once you see that, merge, rebase and reset stop being mysterious.","minutes":6,"level":"intermediate","trackId":"software-engineering","trackTitle":"Software Engineering","moduleId":"swe-delivery","moduleTitle":"Version control and delivery","order":33,"concepts":[{"id":"git-object-model","name":"Git object model"},{"id":"git-refs-and-head","name":"Refs and HEAD"},{"id":"git-history-rewriting","name":"What merge, rebase and reset do to refs"}],"questionCount":4},"concepts":[{"id":"git-object-model","name":"Git object model","summary":"Git stores immutable blobs (file contents), trees (directories) and commits (snapshot + parents + metadata), each named by the hash of its content."},{"id":"git-refs-and-head","name":"Refs and HEAD","summary":"Branches and tags are small files that hold a commit hash; HEAD usually points at the current branch."},{"id":"git-history-rewriting","name":"What merge, rebase and reset do to refs","summary":"Merge adds a commit with two parents, rebase creates new commits and moves the branch, reset just moves the branch pointer."}],"html":{"intro":"<p>Under the porcelain, Git is two simple things. First, an <strong>object store</strong>: a key-value database where every value is an immutable object (a file's contents, a directory listing, or a commit) and the key is the hash of that content. Second, <strong>refs</strong>: tiny named pointers like <code>main</code> or <code>v1.2.0</code> that hold a commit hash.</p>\n<p>A commit is a full snapshot (via a tree), not a diff, plus pointers to its parent commits. A branch is just a ref that moves forward when you commit. Almost every Git command either adds objects to the store or moves refs around, and objects are never modified in place.</p>","why":"<p>Most Git anxiety (\"did I just lose my work?\", \"why does rebase change all the hashes?\", \"what does <code>reset --hard</code> actually delete?\") disappears when you know the model. Objects you created are almost never destroyed immediately; they are just no longer pointed to, and <code>git reflog</code> can find them.</p>\n<p>The model also explains practical behaviour: why branching is instant, why identical files across commits cost no extra space, and why rewriting pushed history causes trouble for collaborators.</p>","explanation":"$10","deepDives":[{"title":"The index (staging area) is a tree in waiting","html":"<p>The <strong>index</strong> (<code>.git/index</code>) is a binary file listing every tracked path with its blob hash, mode and cached stat information. <code>git add</code> does two things: writes the file's contents as a blob into the object store, and updates the path's entry in the index.</p>\n<p><code>git commit</code> then turns the index into tree objects (<code>git write-tree</code>), creates a commit object pointing at the root tree and the current HEAD commit (<code>git commit-tree</code>), and moves the branch (<code>git update-ref</code>). You can perform each step with those plumbing commands yourself.</p>\n<p>This is why <code>git add</code>-ing a file and then editing it again leaves two versions: the staged blob in the index and the modified file in the working tree. It's also why <code>git status</code> compares three things: HEAD's tree, the index, and the working directory.</p>"}],"example":{"title":"Walking a commit with git cat-file","html":"$11"},"scenario":{"title":"The force-push that 'deleted' a week of work","html":"<p>An engineer rebased a long-lived shared branch onto <code>main</code> and force-pushed. A colleague who had pushed two commits to that branch earlier in the day found them gone from the remote.</p>\n<p><strong>What happened:</strong> the rebase created new commits from the engineer's <em>local</em> copy of the branch, which didn't include the colleague's commits. The force-push then moved the remote ref to the new tip. Nothing was deleted from anyone's object store; the colleague's commits were simply no longer reachable from the remote branch.</p>\n<p><strong>The fix:</strong> the colleague still had the commits locally (also findable via <code>git reflog</code>) and cherry-picked them onto the new branch tip. The team then switched to <code>git push --force-with-lease</code>, which refuses to overwrite the remote ref if it has moved since you last fetched, and agreed not to rebase shared branches.</p>"}},"misconceptions":[{"myth":"Git stores each commit as a diff against the previous one.","reality":"Logically each commit points to a full snapshot (a tree). Pack files use delta compression for storage, but that is an implementation detail invisible to the object model."},{"myth":"A branch is a copy of the code or a series of commits.","reality":"A branch is a ref: a file containing one commit hash. The 'series' is just following parent pointers from that commit."},{"myth":"`git reset --hard` or a rebase permanently deletes the old commits.","reality":"They only move refs. The old commits stay in the object store and are reachable via the reflog until garbage collection prunes them, typically weeks later. Uncommitted changes, however, are lost."}],"questions":[{"id":"git-internals-q1","type":"mcq","conceptId":"git-object-model","prompt":"Why does rebasing a branch change the hash of every rebased commit, even when the file changes are identical?","options":[{"text":"Rebase re-compresses objects with a different algorithm.","explanation":"Compression is a storage detail and doesn't affect object IDs, which are computed from uncompressed content."},{"text":"Each new commit has a different parent (and usually a different tree), and both are part of the hashed content.","explanation":"Correct. A commit's hash covers its tree, parents, author, committer and message. A new parent alone guarantees a new hash."},{"text":"Git adds a random nonce to each commit to prevent collisions.","explanation":"Git object IDs are deterministic; the same content always yields the same hash."},{"text":"Rebase converts commits from snapshots into diffs.","explanation":"Commits are always snapshots. Rebase computes diffs to replay them, but stores new snapshot commits."}],"answer":1},{"id":"git-internals-q2","type":"truefalse","conceptId":"git-refs-and-head","prompt":"Creating a new branch in Git copies the files of the current commit into a new location in `.git`.","answer":false,"explanation":"False. Creating a branch writes a small ref containing a commit hash. No objects are copied, which is why branching is instant regardless of repository size."},{"id":"git-internals-q3","type":"scenario","conceptId":"git-history-rewriting","prompt":"You ran `git reset --hard HEAD~3` on your local feature branch and realise you needed those three commits. You haven't run `git gc`. What do you do?","options":[{"text":"They're gone; reconstruct the changes from memory.","explanation":"Reset only moved the branch ref. The commit objects still exist."},{"text":"Run `git reflog`, find the hash from before the reset, and `git reset --hard <hash>`.","explanation":"Correct. The reflog recorded the previous position of HEAD; moving the branch back restores everything."},{"text":"Run `git revert HEAD~3..HEAD`.","explanation":"Revert creates new commits that undo changes; it doesn't restore commits that are no longer on the branch."},{"text":"Run `git fsck --full` and re-clone the repository.","explanation":"Re-cloning fetches only what the remote has; unpushed commits would be lost for good."}],"answer":1},{"id":"git-internals-q4","type":"short","conceptId":"git-history-rewriting","prompt":"Describe what happens to refs and objects in a non-fast-forward `git merge feature` on `main`.","reference":"Git builds a merged tree, writes it as a new tree object, and creates a new commit object with two parents: the old tip of `main` and the tip of `feature`. It then moves the `main` ref to that new commit. No existing commit is modified and `feature` does not move.","keyPoints":["New merge commit with two parents","Only the current branch ref moves","Existing commits are unchanged"]}],"takeaways":["Git is a content-addressed store of immutable blobs, trees and commits plus movable refs.","A commit is a snapshot (root tree) with parent pointers; its hash covers the entire history behind it.","Branches and HEAD are just pointers; creating a branch writes a single hash.","Merge adds a commit, rebase creates replacement commits, reset moves a ref; none of them mutate existing objects.","Use `git reflog` to recover from a bad reset or rebase, and `--force-with-lease` instead of `--force`."],"prev":{"id":"testing-pyramid","title":"The testing pyramid and test doubles","summary":"What unit, integration and end-to-end tests each catch, what they cost, why the slow ones flake, and when to use a mock, stub or fake.","minutes":6,"level":"foundation","trackId":"software-engineering","trackTitle":"Software Engineering","moduleId":"swe-testing","moduleTitle":"Testing","order":32,"concepts":[{"id":"testing-pyramid-levels","name":"Test levels and their trade-offs"},{"id":"testing-flakiness","name":"Test flakiness"},{"id":"testing-doubles","name":"Test doubles: stubs, mocks and fakes"}],"questionCount":4},"next":{"id":"logging-and-observability","title":"Logging and observability","summary":"Logs, metrics and traces answer different questions; structured logs, correlation IDs and the RED/USE methods turn them into something you can debug production with.","minutes":6,"level":"intermediate","trackId":"software-engineering","trackTitle":"Software Engineering","moduleId":"swe-production","moduleTitle":"Running in production","order":34,"concepts":[{"id":"obs-three-signals","name":"Logs, metrics and traces"},{"id":"obs-structured-logging","name":"Structured logging and correlation IDs"},{"id":"obs-metric-cardinality","name":"Metric cardinality"},{"id":"obs-red-use-methods","name":"RED and USE methods"}],"questionCount":4}}}],["$L12","$L13"],"$L14"]}],"p":"$@15","v":null,"s":"$9"}}]]
+a:[["children",{"s":{"n":"lessonId","t":"d","k":"git-internals","s":[]},"h":131168,"d":{"r":["$","$2","c",{"children":[null,["$","$L5",null,{"parallelRouterKey":"children","template":["$","$L6",null,{}]}]]}],"p":"$@b","v":"$8","s":"$9"},"c":"$Qc"}]]
+1:[["children",{"s":"lesson","h":262208,"d":{"r":["$","$2","c",{"children":[null,["$","$L5",null,{"parallelRouterKey":"children","template":["$","$L6",null,{}]}]]}],"p":"$@7","v":"$8","s":"$9"},"c":"$Qa"}]]
+0:{"t":{"t":{"s":"","h":262160,"c":"$Q1"},"h":{"r":["$","$2","h",{"children":[null,["$","$L17",null,{"children":[["$","meta","0",{"charSet":"utf-8"}],["$","meta","1",{"name":"viewport","content":"width=device-width, initial-scale=1, viewport-fit=cover"}],["$","meta","2",{"name":"theme-color","content":"#fafaf9"}]]}],["$","$L19",null,{"children":[["$","div",null,{"hidden":true,"children":["$","$1a",null,{"name":"Next.Metadata","children":[["$","title","0",{"children":"Git internals: objects and refs · Interval"}],["$","meta","1",{"name":"description","content":"Git is a content-addressed store of blobs, trees and commits plus a few movable pointers; once you see that, merge, rebase and reset stop being mysterious."}],["$","meta","2",{"name":"application-name","content":"Interval"}],["$","link","3",{"rel":"manifest","href":"/interval/manifest.webmanifest"}],["$","meta","4",{"name":"mobile-web-app-capable","content":"yes"}],["$","meta","5",{"name":"apple-mobile-web-app-title","content":"Interval"}],["$","meta","6",{"name":"apple-mobile-web-app-status-bar-style","content":"default"}],["$","link","7",{"rel":"icon","href":"/interval/icons/icon.svg","type":"image/svg+xml"}],["$","link","8",{"rel":"apple-touch-icon","href":"/interval/icons/apple-touch-icon.png"}],["$","$L1b","9",{}]]}]}],null]}],["$","meta",null,{"name":"next-size-adjust","content":""}]]}],"p":"$@1c","v":null,"s":"$9"}},"u":"$@1d","b":"a2mI1l0v3YWsVSEoQni3t"}
+1e:I[97367,["$3","$4"],"OutletBoundary"]
+12:["$","script","script-0",{"src":"/interval/_next/static/chunks/2l-lq_3vfuv0m.js","async":true}]
+13:["$","script","script-1",{"src":"/interval/_next/static/chunks/0k2j9oqjeowls.js","async":true}]
+14:["$","$L1e",null,{"children":["$","$1a",null,{"name":"Next.MetadataOutlet","children":"$@1f"}]}]
+1d:true
+9:300
+1f:null
+9:C
+b:"$undefined"
+7:"$undefined"
+1c:"$undefined"
+15:"$undefined"

@@ -1,0 +1,140 @@
+2:"$Sreact.fragment"
+3:"/interval/_next/static/chunks/0mldxys0qykzt.js"
+4:"/interval/_next/static/chunks/2dwtzskjcm7ts.js"
+5:I[39756,["$3","$4"],"default"]
+6:I[37457,["$3","$4"],"default"]
+d:"/interval/_next/static/chunks/2l-lq_3vfuv0m.js"
+e:"/interval/_next/static/chunks/0k2j9oqjeowls.js"
+f:I[81493,["$3","$4","$d","$e"],"LessonReader"]
+18:"ViewportBoundary"
+19:I[97367,["$3","$4"],"$18"]
+1a:"MetadataBoundary"
+1b:I[97367,["$3","$4"],"$1a"]
+1c:"$Sreact.suspense"
+1d:I[27201,["$3","$4"],"IconMark"]
+8:X
+8:C
+9:X
+10:T10a6,<h3>What a reverse proxy does</h3>
+<ul>
+<li><strong>TLS termination</strong> — decrypts once at the edge, centralising certificates.</li>
+<li><strong>Routing</strong> — by host, path or header to different services.</li>
+<li><strong>Load balancing and health checking</strong> across backend instances.</li>
+<li><strong>Buffering</strong> slow clients so application workers aren't tied up by a slow upload or download.</li>
+<li><strong>Caching, compression, rate limiting</strong>, request size limits.</li>
+<li><strong>Hiding topology</strong> — clients see one address.</li>
+</ul>
+<p>Because backends now see the proxy's IP, the proxy passes the client's address along: <code>X-Forwarded-For</code> / <code>Forwarded</code> headers at L7, or the <strong>PROXY protocol</strong> at L4. Only trust these headers when they were set by your own proxy.</p>
+<figure class="mermaid-figure" data-mermaid="graph LR
+  C[&#x22;Clients&#x22;] --> LB[&#x22;Load balancer (TLS termination)&#x22;]
+  LB --> A[&#x22;app-1&#x22;]
+  LB --> B[&#x22;app-2&#x22;]
+  LB --> D[&#x22;app-3 (failing health check)&#x22;]
+"><pre class="mermaid-source">graph LR
+  C["Clients"] --> LB["Load balancer (TLS termination)"]
+  LB --> A["app-1"]
+  LB --> B["app-2"]
+  LB --> D["app-3 (failing health check)"]
+</pre></figure>
+<h3>L4 vs L7</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th></th>
+<th>L4 (transport)</th>
+<th>L7 (application)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Sees</td>
+<td>IPs, ports, TCP/UDP</td>
+<td>Full HTTP: host, path, headers, cookies</td>
+</tr>
+<tr>
+<td>Balances</td>
+<td>Each <strong>connection</strong></td>
+<td>Each <strong>request</strong></td>
+</tr>
+<tr>
+<td>TLS</td>
+<td>Usually passed through</td>
+<td>Usually terminated</td>
+</tr>
+<tr>
+<td>Can do</td>
+<td>Very high throughput, any protocol</td>
+<td>Path routing, retries, header rewriting, per-request metrics</td>
+</tr>
+<tr>
+<td>Examples</td>
+<td>AWS NLB, Linux IPVS, HAProxy <code>mode tcp</code></td>
+<td>AWS ALB, nginx, Envoy, HAProxy <code>mode http</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>The per-connection vs per-request difference matters most for <strong>long-lived connections</strong>. With HTTP/2, gRPC or WebSockets, one connection can carry thousands of requests, so an L4 balancer pins all of them to whichever backend received the connection.</p>
+<h3>Algorithms</h3>
+<ul>
+<li><strong>Round robin</strong> (optionally weighted) — simple and fine when requests cost about the same.</li>
+<li><strong>Least connections / least outstanding requests</strong> — sends work to the least-busy backend; better when request costs vary.</li>
+<li><strong>Power of two choices</strong> — pick two backends at random, send to the less loaded. Nearly as good as least-connections and works well when many balancers each have only a partial view.</li>
+<li><strong>Hashing</strong> (client IP, header, or consistent hashing such as ring hash or Maglev) — the same key goes to the same backend, useful for cache locality. Consistent hashing moves only about 1/N of keys when a backend is added or removed.</li>
+</ul>
+<h3>Health checks</h3>
+<ul>
+<li><strong>Active</strong> — the balancer probes each backend (e.g. <code>GET /healthz</code> every 2–5 s) and removes it after N consecutive failures, re-adding it after M successes.</li>
+<li><strong>Passive</strong> (outlier detection) — watches real traffic and ejects backends returning errors or timing out.</li>
+</ul>
+<p>Design the endpoint carefully. A <strong>liveness</strong>-style check ("this process can serve requests") should not depend on shared downstreams: if every instance's health check queries the database and the database blips, the balancer removes <em>every</em> instance and turns a partial degradation into a full outage.</p>
+<h3>Sticky sessions</h3>
+<p><strong>Session affinity</strong> sends a client back to the same backend, usually via a cookie the balancer sets. It's needed when servers keep session state in memory. The costs: load becomes uneven, scale-out helps only new clients, and when an instance dies or is deployed, its users lose their sessions. Prefer stateless backends with sessions in a shared store (Redis, the database, or a signed token), and use affinity only as an optimisation.</p>11:T40f,<p>When an instance is removed — scale-in, deploy, failing health check — in-flight requests on it shouldn't be cut off. <strong>Connection draining</strong> (AWS: <em>deregistration delay</em>; Kubernetes: the gap between endpoint removal and <code>SIGTERM</code> handling) stops sending <em>new</em> requests to the instance while letting existing ones finish, up to a timeout.</p>
+<p>A common Kubernetes pitfall: the pod receives <code>SIGTERM</code> and exits immediately, but load balancers and kube-proxy haven't yet observed the endpoint removal, so they keep sending requests for a few seconds and clients see connection resets or 502s. The usual fix is to keep serving for a short period after <code>SIGTERM</code> (a <code>preStop</code> sleep of a few seconds), stop accepting new connections, finish in-flight requests, then exit.</p>
+<p>For HTTP keep-alive connections, the server should also send <code>Connection: close</code> (HTTP/1.1) or <code>GOAWAY</code> (HTTP/2) so clients move their next requests elsewhere.</p>12:Ta33,<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span>frontend https_in</span></span>
+<span class="line"><span>    bind :443 ssl crt /etc/haproxy/certs/site.pem alpn h2,http/1.1</span></span>
+<span class="line"><span>    mode http</span></span>
+<span class="line"><span>    option forwardfor                      # add X-Forwarded-For</span></span>
+<span class="line"><span>    default_backend app</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span>backend app</span></span>
+<span class="line"><span>    mode http</span></span>
+<span class="line"><span>    balance leastconn</span></span>
+<span class="line"><span>    option httpchk</span></span>
+<span class="line"><span>    http-check send meth GET uri /healthz</span></span>
+<span class="line"><span>    cookie SRV insert indirect nocache     # sticky sessions via cookie</span></span>
+<span class="line"><span>    server app1 10.0.1.11:8080 check inter 2s fall 3 rise 2 cookie app1</span></span>
+<span class="line"><span>    server app2 10.0.1.12:8080 check inter 2s fall 3 rise 2 cookie app2</span></span>
+<span class="line"><span>    server app3 10.0.1.13:8080 check inter 2s fall 3 rise 2 cookie app3</span></span></code></pre>
+<ul>
+<li><code>mode http</code> makes this an <strong>L7</strong> balancer: it terminates TLS and routes per request. <code>mode tcp</code> would make it L4.</li>
+<li><code>balance leastconn</code> — each request goes to the server with the fewest active connections.</li>
+<li><code>check inter 2s fall 3 rise 2</code> — probe every 2 s; mark down after 3 failures (~6 s), up again after 2 successes.</li>
+<li><code>cookie SRV insert</code> — HAProxy sets <code>SRV=app2</code> on the first response and routes later requests carrying it to <code>app2</code>, falling back to another server if <code>app2</code> is down.</li>
+</ul>
+<p>If <code>app2</code> starts failing its checks:</p>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span>Server app/app2 is DOWN, reason: Layer7 wrong status, code: 503, check duration: 3ms.</span></span>
+<span class="line"><span>2 active and 0 backup servers left.</span></span></code></pre>
+<p>Its new requests go to <code>app1</code> and <code>app3</code>; users pinned to <code>app2</code> are re-pinned to a healthy server, losing any in-memory session state.</p>13:T4f4,<p>A gRPC service behind a cloud <strong>L4</strong> network load balancer was running hot on 3 pods. The team scaled to 6. CPU on the original 3 stayed at 85%; the new 3 sat near 0% for hours.</p>
+<p><strong>What happened:</strong> gRPC uses long-lived HTTP/2 connections. Each client opened a few connections at startup and multiplexed every request over them. The L4 balancer only makes a choice when a <em>connection</em> is opened, so existing connections — and all their requests — stayed on the original pods. Only clients that restarted ever reached the new ones.</p>
+<p><strong>The fix (options considered):</strong></p>
+<ol>
+<li>Put an <strong>L7</strong> proxy that understands HTTP/2 (Envoy, or a cloud application load balancer with gRPC support) in front, so each <em>request</em> is balanced across pods.</li>
+<li>Use client-side load balancing in the gRPC clients, resolving all pod addresses and spreading requests.</li>
+<li>As a quick mitigation, set a server-side maximum connection age (gRPC's <code>MaxConnectionAge</code>) so connections are periodically closed with <code>GOAWAY</code> and reopened, rebalancing gradually.</li>
+</ol>
+<p>They applied (3) immediately and moved to (1), which also gave them per-request metrics and retries.</p>c:[["children",{"s":"__PAGE__","h":160,"d":{"r":["$","$2","c",{"children":[["$","$Lf",null,{"lesson":{"meta":{"id":"reverse-proxies-and-load-balancing","title":"Reverse proxies and load balancing","summary":"What sits between clients and your servers: L4 vs L7 balancing, balancing algorithms, health checks, and why sticky sessions are a trade-off.","minutes":6,"level":"intermediate","trackId":"networking","trackTitle":"Computer Networking","moduleId":"net-traffic-infrastructure","moduleTitle":"Traffic infrastructure","order":19,"concepts":[{"id":"net-reverse-proxy","name":"Reverse proxy"},{"id":"net-l4-vs-l7-lb","name":"L4 vs L7 load balancing"},{"id":"net-lb-algorithms","name":"Load-balancing algorithms"},{"id":"net-lb-health-checks","name":"Health checks"},{"id":"net-sticky-sessions","name":"Sticky sessions"}],"questionCount":4},"concepts":[{"id":"net-reverse-proxy","name":"Reverse proxy","summary":"A server that accepts client connections on behalf of backends and forwards requests to them."},{"id":"net-l4-vs-l7-lb","name":"L4 vs L7 load balancing","summary":"L4 balancers forward TCP/UDP connections by address and port; L7 balancers parse HTTP and route each request."},{"id":"net-lb-algorithms","name":"Load-balancing algorithms","summary":"Round robin, least connections, power of two choices and consistent hashing decide which backend gets the next connection or request."},{"id":"net-lb-health-checks","name":"Health checks","summary":"Active probes and passive error tracking remove failing backends from rotation."},{"id":"net-sticky-sessions","name":"Sticky sessions","summary":"Routing a client to the same backend each time, usually via a cookie, at the cost of uneven load and fragile failover."}],"html":{"intro":"<p>A <strong>reverse proxy</strong> sits in front of your servers and accepts client connections on their behalf. Clients talk only to the proxy; the proxy forwards each connection or request to a backend. (A <em>forward</em> proxy is the opposite: it acts for clients, e.g. a corporate egress proxy.)</p>\n<p>A <strong>load balancer</strong> is a reverse proxy whose main job is spreading traffic across backends and steering it away from unhealthy ones. The key distinction is the layer: an <strong>L4</strong> balancer forwards TCP/UDP connections without understanding them; an <strong>L7</strong> balancer speaks HTTP and makes a decision <strong>per request</strong>.</p>","why":"<p>Almost every production request passes through at least one of these — a CDN, a cloud load balancer, nginx, Envoy, an ingress controller. Their behaviour explains real problems: new instances that receive no traffic, uneven load, every user losing their session after a deploy, or one failing dependency taking all instances out of rotation at once.</p>\n<p>Choosing between L4 and L7, and configuring health checks and algorithms well, is everyday infrastructure work.</p>","explanation":"$10","deepDives":[{"title":"Connection draining and zero-downtime deploys","html":"$11"}],"example":{"title":"An HAProxy configuration, annotated","html":"$12"},"scenario":{"title":"Scaled out, but the new pods sat idle","html":"$13"}},"misconceptions":[{"myth":"Adding instances behind a load balancer immediately spreads the load.","reality":"L4 balancers place connections, not requests. Long-lived connections (HTTP/2, gRPC, WebSockets) stay where they are until they reconnect."},{"myth":"A thorough health check that verifies the database and every dependency is safest.","reality":"If a shared dependency fails, every instance fails its check and the balancer removes them all. Keep routing health checks about the instance itself."},{"myth":"Sticky sessions are required for logged-in users.","reality":"Only if session state lives in server memory. With a shared session store or signed tokens, any backend can serve any request."},{"myth":"`X-Forwarded-For` always contains the real client IP.","reality":"Clients can send their own value. Trust only the entries appended by proxies you control."}],"questions":[{"id":"reverse-proxies-and-load-balancing-q1","type":"mcq","conceptId":"net-l4-vs-l7-lb","prompt":"Which requirement forces you to use an L7 load balancer rather than an L4 one?","options":[{"text":"Balancing millions of TCP connections with minimal latency","explanation":"That favours L4, which does less work per packet and doesn't need to parse the protocol."},{"text":"Spreading traffic across backends in several availability zones","explanation":"Both L4 and L7 balancers can spread connections across zones."},{"text":"Routing `/api/*` and `/static/*` to different backend pools","explanation":"Correct. The path is inside the HTTP request, which only an L7 balancer parses — and, with HTTPS, only after terminating TLS."},{"text":"Removing backends that stop accepting TCP connections","explanation":"L4 balancers can do TCP-level health checks; this doesn't require HTTP awareness."}],"answer":2},{"id":"reverse-proxies-and-load-balancing-q2","type":"scenario","conceptId":"net-lb-health-checks","prompt":"Each instance's `/healthz` endpoint runs `SELECT 1` against the primary database. During a 20-second database failover, what happens, and what should you change?","options":[{"text":"Nothing notable; the balancer keeps routing to instances that respond quickly.","explanation":"Every instance's check fails at once, so after a few failed probes they are all marked down."},{"text":"All instances fail health checks and are removed, so the LB returns 503s for everything; make the check reflect only the instance's own ability to serve.","explanation":"Correct. A shared dependency in the routing health check turns a partial outage into a total one. Report dependency health separately and degrade gracefully."},{"text":"Only the instance connected to the failing database is removed; the rest absorb the load.","explanation":"All instances share the same primary, so they all fail together."}],"answer":1},{"id":"reverse-proxies-and-load-balancing-q3","type":"truefalse","conceptId":"net-lb-algorithms","prompt":"With consistent hashing, adding one backend to a pool of N remaps only about 1/(N+1) of the keys, whereas `hash(key) mod N` remaps most of them.","answer":true,"explanation":"True. Consistent hashing moves only the keys the new node takes over. With modulo hashing, changing N changes the result for almost every key, which wipes out cache locality."},{"id":"reverse-proxies-and-load-balancing-q4","type":"short","conceptId":"net-sticky-sessions","prompt":"Give two drawbacks of cookie-based sticky sessions, and the usual alternative.","reference":"Load becomes uneven because heavy users stay pinned to one backend, and newly added instances only receive new clients. When an instance is removed or crashes, its users lose their in-memory session state. The usual alternative is stateless backends with sessions in a shared store or a signed token, so any instance can serve any request.","keyPoints":["Uneven load and slow rebalancing on scale-out","Session loss when an instance dies or is deployed","Alternative: shared session store or signed tokens"]}],"takeaways":["A reverse proxy terminates client connections and forwards to backends; a load balancer is one focused on spreading traffic.","L4 balances connections; L7 parses HTTP and balances each request — crucial for HTTP/2, gRPC and WebSockets.","Prefer least-outstanding-requests or power-of-two-choices when request costs vary; use consistent hashing for cache locality.","Keep routing health checks about the instance itself, so a shared dependency failure can't eject every backend.","Sticky sessions trade even load and resilience for in-memory state; prefer stateless backends."],"prev":{"id":"https-and-tls","title":"HTTPS and TLS","summary":"How the TLS 1.3 handshake agrees on keys in one round trip, how certificates prove a server's identity, and what an observer can still see.","minutes":6,"level":"intermediate","trackId":"networking","trackTitle":"Computer Networking","moduleId":"net-web-protocols","moduleTitle":"The web stack","order":18,"concepts":[{"id":"tls13-handshake","name":"TLS 1.3 handshake"},{"id":"tls-certificate-chain","name":"Certificate chain of trust"},{"id":"tls-forward-secrecy","name":"Forward secrecy"},{"id":"tls-visible-metadata","name":"What TLS does not hide"}],"questionCount":4},"next":{"id":"replication","title":"Replication","summary":"Keeping copies of the same data on several machines: how leader-follower works, what async replication costs you, and why failover is the hard part.","minutes":6,"level":"intermediate","trackId":"distributed-systems","trackTitle":"Distributed Systems","moduleId":"ds-data-across-machines","moduleTitle":"Data across machines","order":20,"concepts":[{"id":"leader-follower-replication","name":"Leader-follower replication"},{"id":"sync-vs-async-replication","name":"Synchronous vs asynchronous replication"},{"id":"replication-lag-read-your-writes","name":"Replication lag and read-your-writes"},{"id":"replication-failover","name":"Failover"}],"questionCount":4}}}],["$L14","$L15"],"$L16"]}],"p":"$@17","v":null,"s":"$9"}}]]
+a:[["children",{"s":{"n":"lessonId","t":"d","k":"reverse-proxies-and-load-balancing","s":[]},"h":131168,"d":{"r":["$","$2","c",{"children":[null,["$","$L5",null,{"parallelRouterKey":"children","template":["$","$L6",null,{}]}]]}],"p":"$@b","v":"$8","s":"$9"},"c":"$Qc"}]]
+1:[["children",{"s":"lesson","h":262208,"d":{"r":["$","$2","c",{"children":[null,["$","$L5",null,{"parallelRouterKey":"children","template":["$","$L6",null,{}]}]]}],"p":"$@7","v":"$8","s":"$9"},"c":"$Qa"}]]
+0:{"t":{"t":{"s":"","h":262160,"c":"$Q1"},"h":{"r":["$","$2","h",{"children":[null,["$","$L19",null,{"children":[["$","meta","0",{"charSet":"utf-8"}],["$","meta","1",{"name":"viewport","content":"width=device-width, initial-scale=1, viewport-fit=cover"}],["$","meta","2",{"name":"theme-color","content":"#fafaf9"}]]}],["$","$L1b",null,{"children":[["$","div",null,{"hidden":true,"children":["$","$1c",null,{"name":"Next.Metadata","children":[["$","title","0",{"children":"Reverse proxies and load balancing · Interval"}],["$","meta","1",{"name":"description","content":"What sits between clients and your servers: L4 vs L7 balancing, balancing algorithms, health checks, and why sticky sessions are a trade-off."}],["$","meta","2",{"name":"application-name","content":"Interval"}],["$","link","3",{"rel":"manifest","href":"/interval/manifest.webmanifest"}],["$","meta","4",{"name":"mobile-web-app-capable","content":"yes"}],["$","meta","5",{"name":"apple-mobile-web-app-title","content":"Interval"}],["$","meta","6",{"name":"apple-mobile-web-app-status-bar-style","content":"default"}],["$","link","7",{"rel":"icon","href":"/interval/icons/icon.svg","type":"image/svg+xml"}],["$","link","8",{"rel":"apple-touch-icon","href":"/interval/icons/apple-touch-icon.png"}],["$","$L1d","9",{}]]}]}],null]}],["$","meta",null,{"name":"next-size-adjust","content":""}]]}],"p":"$@1e","v":null,"s":"$9"}},"u":"$@1f","b":"a2mI1l0v3YWsVSEoQni3t"}
+20:I[97367,["$3","$4"],"OutletBoundary"]
+14:["$","script","script-0",{"src":"/interval/_next/static/chunks/2l-lq_3vfuv0m.js","async":true}]
+15:["$","script","script-1",{"src":"/interval/_next/static/chunks/0k2j9oqjeowls.js","async":true}]
+16:["$","$L20",null,{"children":["$","$1c",null,{"name":"Next.MetadataOutlet","children":"$@21"}]}]
+1f:true
+9:300
+21:null
+9:C
+b:"$undefined"
+7:"$undefined"
+1e:"$undefined"
+17:"$undefined"

@@ -1,0 +1,140 @@
+2:"$Sreact.fragment"
+3:"/interval/_next/static/chunks/0mldxys0qykzt.js"
+4:"/interval/_next/static/chunks/2dwtzskjcm7ts.js"
+5:I[39756,["$3","$4"],"default"]
+6:I[37457,["$3","$4"],"default"]
+d:"/interval/_next/static/chunks/2l-lq_3vfuv0m.js"
+e:"/interval/_next/static/chunks/0k2j9oqjeowls.js"
+f:I[81493,["$3","$4","$d","$e"],"LessonReader"]
+17:"ViewportBoundary"
+18:I[97367,["$3","$4"],"$17"]
+19:"MetadataBoundary"
+1a:I[97367,["$3","$4"],"$19"]
+1b:"$Sreact.suspense"
+1c:I[27201,["$3","$4"],"IconMark"]
+8:X
+8:C
+9:X
+10:T130d,<h3>Queues vs logs</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th></th>
+<th>Queue (SQS, RabbitMQ)</th>
+<th>Log (Kafka, Kinesis)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>After a message is processed</td>
+<td>Deleted</td>
+<td>Retained until a time/size limit</td>
+</tr>
+<tr>
+<td>Multiple independent readers</td>
+<td>Need one queue per reader (fan-out via exchanges or SNS)</td>
+<td>Built in: each consumer group has its own position</td>
+</tr>
+<tr>
+<td>Replay old messages</td>
+<td>No (once acked, gone)</td>
+<td>Yes: reset the offset</td>
+</tr>
+<tr>
+<td>Unit of parallelism</td>
+<td>Individual messages; add workers freely</td>
+<td>Partitions; at most one consumer per partition per group</td>
+</tr>
+<tr>
+<td>Ordering</td>
+<td>None (SQS standard), or per queue/group (SQS FIFO, single RabbitMQ consumer)</td>
+<td>Strict within a partition</td>
+</tr>
+<tr>
+<td>Per-message failure handling</td>
+<td>Natural: nack/retry one message, others continue</td>
+<td>Harder: the offset is a single position per partition</td>
+</tr>
+</tbody>
+</table></div>
+<p>Rule of thumb: use a <strong>queue</strong> for <em>tasks</em> ("resize this image") where each should be done once by some worker. Use a <strong>log</strong> for <em>events</em> ("order 42 was placed") that several systems consume, that you may want to replay, or where per-key ordering matters.</p>
+<h3>How a queue delivers (SQS as the example)</h3>
+<p>A consumer receives a message, which becomes <strong>invisible</strong> to other consumers for the <em>visibility timeout</em> (default 30 s). If the consumer deletes it in time, it's done. If the consumer crashes or takes too long, the message reappears and is delivered again. That redelivery is what makes delivery <strong>at-least-once</strong>.</p>
+<h3>How a log delivers (Kafka as the example)</h3>
+<p>A topic is split into <strong>partitions</strong>. Producers choose a partition, usually by hashing a key (e.g. <code>order_id</code>), so all events for one key land in one partition, in order. Each consumer in a <strong>consumer group</strong> is assigned some partitions and tracks its <strong>offset</strong> — the position of the next message to read — and periodically commits it.</p>
+<figure class="mermaid-figure" data-mermaid="graph LR
+  P[&#x22;Producer (key = order_id)&#x22;] --> P0[&#x22;Partition 0&#x22;]
+  P --> P1[&#x22;Partition 1&#x22;]
+  P --> P2[&#x22;Partition 2&#x22;]
+  P0 --> C1[&#x22;Consumer A&#x22;]
+  P1 --> C1
+  P2 --> C2[&#x22;Consumer B&#x22;]
+"><pre class="mermaid-source">graph LR
+  P["Producer (key = order_id)"] --> P0["Partition 0"]
+  P --> P1["Partition 1"]
+  P --> P2["Partition 2"]
+  P0 --> C1["Consumer A"]
+  P1 --> C1
+  P2 --> C2["Consumer B"]
+</pre></figure>
+<p>Within a group, each partition goes to exactly one consumer, so a group can't usefully have more active consumers than partitions. A different consumer group (say, analytics) reads the same partitions independently with its own offsets.</p>
+<h3>Delivery semantics come from when you acknowledge</h3>
+<ul>
+<li><strong>At-most-once:</strong> ack (or commit the offset) <em>before</em> processing. A crash mid-processing loses the message.</li>
+<li><strong>At-least-once:</strong> ack <em>after</em> processing. A crash after the work but before the ack causes a redelivery. This is the usual choice.</li>
+<li><strong>Exactly-once:</strong> brokers offer it only within their own boundaries — Kafka transactions for read-process-write between Kafka topics, SQS FIFO deduplication within a 5-minute window. As soon as the consumer writes to an external database or calls an API, you're back to at-least-once plus an <strong>idempotent consumer</strong>.</li>
+</ul>
+<h3>Ordering</h3>
+<p>Ordering is only ever guaranteed within some scope, and parallelism works against it:</p>
+<ul>
+<li><strong>SQS standard:</strong> best-effort ordering, occasional duplicates.</li>
+<li><strong>SQS FIFO:</strong> ordered within a <em>message group ID</em>; different groups are processed in parallel.</li>
+<li><strong>RabbitMQ:</strong> a queue is FIFO, but with several consumers, or after a requeue, processing order isn't preserved.</li>
+<li><strong>Kafka:</strong> ordered within a partition. Choose the key so events that must stay in order share it.</li>
+</ul>
+<h3>Dead-letter queues</h3>
+<p>Some messages will never succeed: malformed payloads, references to deleted data, a bug. Without a limit they're retried forever — in a queue, wasting capacity; in a log, <strong>blocking the partition</strong> behind them. A <strong>dead-letter queue (DLQ)</strong> catches them after N failed attempts (SQS: a redrive policy with <code>maxReceiveCount</code>; RabbitMQ: a dead-letter exchange; Kafka: no built-in DLQ — consumers or frameworks like Kafka Connect and Spring Kafka publish failures to a separate topic). Alert on DLQ depth, fix the cause, then replay.</p>11:T4d5,<p>When consumers join or leave a group (deploys, crashes, scaling), Kafka <strong>rebalances</strong>: partitions are reassigned. Any messages a consumer processed but whose offsets it hadn't committed will be processed again by the new owner — another source of duplicates.</p>
+<p>Offset commit strategies:</p>
+<ul>
+<li><strong>Auto-commit</strong> (<code>enable.auto.commit=true</code>, every 5 s by default): commits happen on a timer during <code>poll()</code>. Since the Java client commits offsets returned by earlier polls, processing synchronously inside the poll loop gives at-least-once; processing asynchronously in other threads can commit offsets for messages not yet processed, which risks loss.</li>
+<li><strong>Manual commit after processing</strong>: explicit at-least-once. Commit per batch rather than per message for throughput.</li>
+</ul>
+<p>Since Kafka 2.4, the <em>cooperative sticky</em> assignor rebalances incrementally, so consumers keep most of their partitions instead of stopping everything. And <code>max.poll.interval.ms</code> (default 5 minutes) is the trap to know: if processing one batch takes longer, the consumer is considered dead and its partitions are reassigned while it's still working.</p>12:T1f4a,<p>Queue configuration (CloudFormation-style), sending messages to a DLQ after 5 failed receives:</p>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">ResizeQueue</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">:</span></span>
+<span class="line"><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">  Type</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">AWS::SQS::Queue</span></span>
+<span class="line"><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">  Properties</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">:</span></span>
+<span class="line"><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">    VisibilityTimeout</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">120</span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">          # longer than the slowest job</span></span>
+<span class="line"><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">    RedrivePolicy</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">:</span></span>
+<span class="line"><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">      deadLetterTargetArn</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">!GetAtt</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> ResizeDLQ.Arn</span></span>
+<span class="line"><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">      maxReceiveCount</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">5</span></span>
+<span class="line"><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">ResizeDLQ</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">:</span></span>
+<span class="line"><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">  Type</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">AWS::SQS::Queue</span></span>
+<span class="line"><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">  Properties</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">:</span></span>
+<span class="line"><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">    MessageRetentionPeriod</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">1209600</span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"> # 14 days, the maximum</span></span></code></pre>
+<p>The worker deletes the message only after the work succeeds:</p>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">while</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> True</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">:</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    resp </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> sqs.receive_message(</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">QueueUrl</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">URL</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, </span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">MaxNumberOfMessages</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">10</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, </span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">WaitTimeSeconds</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">20</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">)</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">    for</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> msg </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">in</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> resp.get(</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"Messages"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, []):</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">        job </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> json.loads(msg[</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"Body"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">])</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">        try</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">:</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">            resize_image(job[</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"image_id"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">])          </span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D"># must be idempotent</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">        except</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> Exception</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">:</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">            log.exception(</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"resize failed"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, </span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">extra</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">{</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"image_id"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: job[</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"image_id"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">]})</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">            continue</span><span style="--shiki-light:#6A737D;--shiki-dark:#6A737D">                               # no delete: redelivered after 120 s</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">        sqs.delete_message(</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">QueueUrl</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">URL</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, </span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">ReceiptHandle</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">msg[</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">"ReceiptHandle"</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">])</span></span></code></pre>
+<p><code>WaitTimeSeconds=20</code> enables long polling, which cuts empty responses and cost. A message that fails 5 times lands in <code>ResizeDLQ</code>, where an alarm on <code>ApproximateNumberOfMessagesVisible > 0</code> pages someone.</p>c:[["children",{"s":"__PAGE__","h":160,"d":{"r":["$","$2","c",{"children":[["$","$Lf",null,{"lesson":{"meta":{"id":"message-queues","title":"Message queues and logs","summary":"Queues like SQS and RabbitMQ versus logs like Kafka: how each delivers, orders and retains messages, and how to handle the ones that fail.","minutes":6,"level":"intermediate","trackId":"distributed-systems","trackTitle":"Distributed Systems","moduleId":"ds-messaging","moduleTitle":"Asynchronous messaging","order":24,"concepts":[{"id":"queue-vs-log","name":"Queues vs logs"},{"id":"mq-delivery-semantics","name":"Delivery semantics"},{"id":"kafka-consumer-groups","name":"Consumer groups and partitions"},{"id":"dead-letter-queue","name":"Dead-letter queues"}],"questionCount":4},"concepts":[{"id":"queue-vs-log","name":"Queues vs logs","summary":"A queue hands each message to one consumer and deletes it on ack; a log retains an ordered sequence that consumers read by offset."},{"id":"mq-delivery-semantics","name":"Delivery semantics","summary":"At-most-once, at-least-once or exactly-once, determined by when the consumer acknowledges relative to doing the work."},{"id":"kafka-consumer-groups","name":"Consumer groups and partitions","summary":"Kafka assigns each partition to one consumer in a group, giving ordering per partition and parallelism up to the partition count."},{"id":"dead-letter-queue","name":"Dead-letter queues","summary":"A side queue where messages go after repeatedly failing, so one bad message can't block or loop forever."}],"html":{"intro":"<p>A <strong>message broker</strong> lets one service hand work or events to another without calling it directly. The producer writes a message; the broker stores it; consumers process it when they're ready. This decouples services in time (the consumer can be down or slow) and in load (bursts are absorbed into a backlog).</p>\n<p>Brokers come in two shapes. A <strong>queue</strong> (SQS, RabbitMQ) distributes messages to competing workers and deletes each one once it's acknowledged. A <strong>log</strong> (Kafka, Kinesis, Redpanda) appends messages to an ordered, retained sequence that any number of consumers read independently by position. Which one you pick shapes ordering, replay and scaling.</p>","why":"<p>You'll reach for a broker whenever work is slow, bursty or needs to fan out: sending emails, processing uploads, propagating events between services. Most of the bugs come from assumptions about the broker: that messages arrive once, that they arrive in order, or that a failing message will go away by itself. Knowing exactly what your broker guarantees tells you what your consumer has to handle.</p>","explanation":"$10","deepDives":[{"title":"Kafka rebalances and committing offsets","html":"$11"},{"title":"Head-of-line blocking in a partitioned log","html":"<p>Because a Kafka consumer tracks one offset per partition, it can't skip a failing message and come back to it later without extra machinery. Options when message 1,042 in partition 3 keeps failing:</p>\n<ol>\n<li><strong>Retry in place</strong> a few times with backoff — the whole partition stalls meanwhile.</li>\n<li><strong>Publish to a retry topic</strong> (e.g. <code>orders.retry.1m</code>, <code>orders.retry.10m</code>) and move on; a separate consumer re-attempts later, eventually sending to a DLQ topic. This unblocks the partition but <strong>breaks ordering</strong> for that key.</li>\n<li><strong>Pause the key</strong>: park all subsequent messages with the same key until the failing one is resolved, preserving per-key order. More complex, but needed when order matters (e.g. account balance events).</li>\n</ol>\n<p>Pick based on whether per-key order or throughput matters more for that topic.</p>"}],"example":{"title":"An at-least-once SQS worker with a DLQ","html":"$12"},"scenario":{"title":"Account events processed out of order","html":"<p>A fintech team moved balance updates from direct API calls to Kafka events: <code>deposit</code>, <code>withdrawal</code>, <code>hold</code>. They keyed messages by a random UUID \"to spread load evenly across partitions\". Occasionally a withdrawal was rejected for insufficient funds right after a deposit that should have covered it.</p>\n<p><strong>What happened:</strong> with random keys, a deposit and the withdrawal that followed it could land in different partitions, consumed by different consumers at different speeds. The withdrawal was processed first.</p>\n<p><strong>The fix:</strong> key every event by <code>account_id</code>, so all events for an account go to the same partition and are consumed in order. Load is still spread because there are millions of accounts. They also made each event carry a per-account sequence number, and the consumer rejects (and sends to the DLQ for investigation) any event whose sequence number skips ahead — turning a silent ordering bug into a visible one.</p>"}},"misconceptions":[{"myth":"Kafka guarantees messages are consumed in the order they were produced.","reality":"Only within a single partition. Across partitions there is no ordering; you get per-key ordering by keying related messages to the same partition."},{"myth":"Adding more consumers to a Kafka group always increases throughput.","reality":"Each partition is consumed by at most one consumer in a group. With 6 partitions, a 7th consumer sits idle; you need more partitions to scale further."},{"myth":"Enabling exactly-once in the broker means my consumer never sees duplicates.","reality":"Broker exactly-once covers the broker's own boundaries. Side effects in your database or external APIs still need an idempotent consumer."}],"questions":[{"id":"message-queues-q1","type":"mcq","conceptId":"queue-vs-log","prompt":"Three teams (billing, analytics and search) all need every `order.placed` event, and analytics wants to reprocess last week's events after a bug fix. Which fits best?","options":[{"text":"A single SQS standard queue that all three teams' workers read from.","explanation":"Competing consumers: each message goes to only one worker, so each team would see only a fraction of events. And acked messages can't be replayed."},{"text":"A RabbitMQ work queue with three consumers.","explanation":"Same problem: a work queue distributes messages among consumers rather than copying them to each."},{"text":"A Kafka topic with one consumer group per team and retention of at least a week.","explanation":"Correct. Each group reads every event at its own pace, and analytics can reset its offsets to replay retained data."},{"text":"Direct HTTP calls from the order service to each team's API.","explanation":"Couples the order service to every consumer's availability and gives no replay. This is what a broker is meant to replace."}],"answer":2},{"id":"message-queues-q2","type":"truefalse","conceptId":"mq-delivery-semantics","prompt":"A consumer that commits its Kafka offset before processing each message, and crashes mid-processing, will see that message again after restarting.","answer":false,"explanation":"False. The offset already points past the message, so it's skipped — that's at-most-once delivery. To get at-least-once, commit after processing."},{"id":"message-queues-q3","type":"scenario","conceptId":"dead-letter-queue","prompt":"An SQS queue's age-of-oldest-message metric keeps climbing. Logs show the same few message IDs failing with a JSON parse error every 30 seconds. There's no redrive policy. What should you do?","options":[{"text":"Add a DLQ with a redrive policy (e.g. `maxReceiveCount: 5`), alert on its depth, and fix the producer sending bad payloads.","explanation":"Correct. Poison messages get set aside after a bounded number of attempts, and the alert makes sure someone looks at them."},{"text":"Increase the visibility timeout to 1 hour.","explanation":"The bad messages would just fail less often. They'd still never succeed and never leave the queue."},{"text":"Purge the queue.","explanation":"This deletes all the valid messages too, and the next bad payload will cause the same problem."},{"text":"Catch the parse error and delete the message silently.","explanation":"Stops the loop but loses data without a trace. A DLQ keeps the message for inspection and replay."}],"answer":0},{"id":"message-queues-q4","type":"short","conceptId":"kafka-consumer-groups","prompt":"A Kafka topic has 4 partitions and your consumer group has 8 instances. What happens, and how do you get more parallelism?","reference":"Each partition is assigned to exactly one consumer in the group, so only 4 instances get partitions and the other 4 sit idle. To scale further you must increase the partition count. Adding partitions changes which partition a key hashes to for new messages, which can break per-key ordering during the transition.","keyPoints":["One consumer per partition within a group","Extra consumers are idle","Increase partitions to scale","Repartitioning changes key-to-partition mapping"]}],"takeaways":["Queues hand each message to one worker and delete it on ack; logs retain an ordered sequence that many consumer groups read independently.","Ack after processing for at-least-once delivery, and make consumers idempotent — broker exactly-once doesn't cover your side effects.","Kafka orders messages only within a partition; key related events to the same partition.","A consumer group's parallelism is capped by the partition count.","Use a dead-letter queue so poison messages are set aside, alerted on and replayed instead of retried forever."],"prev":{"id":"retries-and-backoff","title":"Retries, backoff and jitter","summary":"How to retry failed calls without turning a brief blip into an outage: what to retry, how long to wait, and how to cap the total.","minutes":5,"level":"intermediate","trackId":"distributed-systems","trackTitle":"Distributed Systems","moduleId":"ds-reliability","moduleTitle":"Reliability on an unreliable network","order":23,"concepts":[{"id":"retryable-errors","name":"Which errors to retry"},{"id":"exponential-backoff-jitter","name":"Exponential backoff with jitter"},{"id":"retry-storms-budgets","name":"Retry storms and retry budgets"},{"id":"timeouts-deadlines","name":"Timeouts and deadlines"}],"questionCount":4},"next":{"id":"requirements-and-estimation","title":"Requirements and back-of-envelope estimation","summary":"Pin down what the system must do and how well, then turn user counts into QPS, storage and bandwidth before drawing a single box.","minutes":6,"level":"foundation","trackId":"system-design","trackTitle":"System Design","moduleId":"sd-foundations","moduleTitle":"Foundations","order":25,"concepts":[{"id":"sd-functional-vs-nonfunctional","name":"Functional vs non-functional requirements"},{"id":"sd-qps-estimation","name":"QPS estimation"},{"id":"sd-storage-bandwidth-estimation","name":"Storage and bandwidth estimation"}],"questionCount":4}}}],["$L13","$L14"],"$L15"]}],"p":"$@16","v":null,"s":"$9"}}]]
+a:[["children",{"s":{"n":"lessonId","t":"d","k":"message-queues","s":[]},"h":131168,"d":{"r":["$","$2","c",{"children":[null,["$","$L5",null,{"parallelRouterKey":"children","template":["$","$L6",null,{}]}]]}],"p":"$@b","v":"$8","s":"$9"},"c":"$Qc"}]]
+1:[["children",{"s":"lesson","h":262208,"d":{"r":["$","$2","c",{"children":[null,["$","$L5",null,{"parallelRouterKey":"children","template":["$","$L6",null,{}]}]]}],"p":"$@7","v":"$8","s":"$9"},"c":"$Qa"}]]
+0:{"t":{"t":{"s":"","h":262160,"c":"$Q1"},"h":{"r":["$","$2","h",{"children":[null,["$","$L18",null,{"children":[["$","meta","0",{"charSet":"utf-8"}],["$","meta","1",{"name":"viewport","content":"width=device-width, initial-scale=1, viewport-fit=cover"}],["$","meta","2",{"name":"theme-color","content":"#fafaf9"}]]}],["$","$L1a",null,{"children":[["$","div",null,{"hidden":true,"children":["$","$1b",null,{"name":"Next.Metadata","children":[["$","title","0",{"children":"Message queues and logs · Interval"}],["$","meta","1",{"name":"description","content":"Queues like SQS and RabbitMQ versus logs like Kafka: how each delivers, orders and retains messages, and how to handle the ones that fail."}],["$","meta","2",{"name":"application-name","content":"Interval"}],["$","link","3",{"rel":"manifest","href":"/interval/manifest.webmanifest"}],["$","meta","4",{"name":"mobile-web-app-capable","content":"yes"}],["$","meta","5",{"name":"apple-mobile-web-app-title","content":"Interval"}],["$","meta","6",{"name":"apple-mobile-web-app-status-bar-style","content":"default"}],["$","link","7",{"rel":"icon","href":"/interval/icons/icon.svg","type":"image/svg+xml"}],["$","link","8",{"rel":"apple-touch-icon","href":"/interval/icons/apple-touch-icon.png"}],["$","$L1c","9",{}]]}]}],null]}],["$","meta",null,{"name":"next-size-adjust","content":""}]]}],"p":"$@1d","v":null,"s":"$9"}},"u":"$@1e","b":"a2mI1l0v3YWsVSEoQni3t"}
+1f:I[97367,["$3","$4"],"OutletBoundary"]
+13:["$","script","script-0",{"src":"/interval/_next/static/chunks/2l-lq_3vfuv0m.js","async":true}]
+14:["$","script","script-1",{"src":"/interval/_next/static/chunks/0k2j9oqjeowls.js","async":true}]
+15:["$","$L1f",null,{"children":["$","$1b",null,{"name":"Next.MetadataOutlet","children":"$@20"}]}]
+1e:true
+9:300
+20:null
+9:C
+b:"$undefined"
+7:"$undefined"
+1d:"$undefined"
+16:"$undefined"

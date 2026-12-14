@@ -1,0 +1,127 @@
+2:"$Sreact.fragment"
+3:"/interval/_next/static/chunks/0mldxys0qykzt.js"
+4:"/interval/_next/static/chunks/2dwtzskjcm7ts.js"
+5:I[39756,["$3","$4"],"default"]
+6:I[37457,["$3","$4"],"default"]
+d:"/interval/_next/static/chunks/2l-lq_3vfuv0m.js"
+e:"/interval/_next/static/chunks/0k2j9oqjeowls.js"
+f:I[81493,["$3","$4","$d","$e"],"LessonReader"]
+17:"ViewportBoundary"
+18:I[97367,["$3","$4"],"$17"]
+19:"MetadataBoundary"
+1a:I[97367,["$3","$4"],"$19"]
+1b:"$Sreact.suspense"
+1c:I[27201,["$3","$4"],"IconMark"]
+8:X
+8:C
+9:X
+10:T1a5d,<h3>The four Coffman conditions</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Condition</th>
+<th>Meaning</th>
+<th>How to break it</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Mutual exclusion</td>
+<td>A resource can be held by only one party</td>
+<td>Use lock-free or immutable data, or shareable resources</td>
+</tr>
+<tr>
+<td>Hold and wait</td>
+<td>A party holds one resource while waiting for another</td>
+<td>Acquire everything at once, or release before waiting</td>
+</tr>
+<tr>
+<td>No preemption</td>
+<td>Resources can't be forcibly taken away</td>
+<td>Use timeouts / <code>tryLock</code> and back off; abort transactions</td>
+</tr>
+<tr>
+<td>Circular wait</td>
+<td>A cycle of parties each waits on the next</td>
+<td>Impose a global lock order</td>
+</tr>
+</tbody>
+</table></div>
+<h3>The cycle</h3>
+<figure class="mermaid-figure" data-mermaid="graph LR
+  T1[&#x22;Thread 1&#x22;] -->|&#x22;holds&#x22;| A[&#x22;Lock A&#x22;]
+  T1 -->|&#x22;waits for&#x22;| B[&#x22;Lock B&#x22;]
+  T2[&#x22;Thread 2&#x22;] -->|&#x22;holds&#x22;| B
+  T2 -->|&#x22;waits for&#x22;| A
+"><pre class="mermaid-source">graph LR
+  T1["Thread 1"] -->|"holds"| A["Lock A"]
+  T1 -->|"waits for"| B["Lock B"]
+  T2["Thread 2"] -->|"holds"| B
+  T2 -->|"waits for"| A
+</pre></figure>
+<p>Draw a <strong>wait-for graph</strong> — an edge from each waiter to the holder of what it wants. A deadlock is exactly a cycle in that graph.</p>
+<h3>Prevention: lock ordering</h3>
+<p>The classic bank-transfer bug locks the source account, then the destination. Transfers A→B and B→A running at the same time each lock one account and wait for the other. Fix: always lock in a consistent order, for example by account ID:</p>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">func</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> Transfer</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">from</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, </span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">to</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> *</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">Account</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, </span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">amt</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> int64</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">) {</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    first, second </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">:=</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> from, to</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">    if</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> to.ID </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">&#x3C;</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> from.ID {</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">        first, second </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> to, from</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    }</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    first.mu.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">Lock</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">()</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">    defer</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> first.mu.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">Unlock</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">()</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    second.mu.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">Lock</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">()</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">    defer</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> second.mu.</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">Unlock</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">()</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    from.balance </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">-=</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> amt</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    to.balance </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">+=</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> amt</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">}</span></span></code></pre>
+<p>With a total order, every thread climbs the same "ladder", so no cycle can form.</p>
+<h3>Avoidance and recovery</h3>
+<ul>
+<li><strong>Timeouts / tryLock:</strong> <code>ReentrantLock.tryLock(100, ms)</code> fails instead of waiting forever; release what you hold and retry with jittered backoff. This breaks <em>no preemption</em> but can cause <strong>livelock</strong> (everyone retrying in lockstep) without randomisation.</li>
+<li><strong>Detection:</strong> databases build the wait-for graph and abort one transaction to break a cycle. PostgreSQL runs the check after a lock wait exceeds <code>deadlock_timeout</code> (default 1 s) and cancels one transaction with <code>ERROR: deadlock detected</code>. MySQL InnoDB detects deadlocks immediately by default and rolls back the smaller transaction. The application must <strong>retry</strong> the victim.</li>
+<li><strong>Go runtime:</strong> if <em>every</em> goroutine is blocked, the program crashes with <code>fatal error: all goroutines are asleep - deadlock!</code>. Partial deadlocks, with other goroutines still running, are not detected.</li>
+</ul>
+<h3>Related failures</h3>
+<ul>
+<li><strong>Livelock:</strong> threads keep changing state in response to each other but make no progress (two people stepping aside in a corridor).</li>
+<li><strong>Starvation:</strong> a thread waits indefinitely because others are always preferred, though the system as a whole makes progress.</li>
+</ul>11:T7e4,<p>When a JVM service hangs, <code>jstack &#x3C;pid></code> (or <code>kill -3 &#x3C;pid></code>) prints all threads. The JVM detects monitor and <code>java.util.concurrent</code> lock cycles and reports them at the end:</p>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span>Found one Java-level deadlock:</span></span>
+<span class="line"><span>=============================</span></span>
+<span class="line"><span>"pool-1-thread-2":</span></span>
+<span class="line"><span>  waiting to lock monitor 0x00007f3a1c004e00 (object 0x000000071a2b3c48, a com.acme.Account),</span></span>
+<span class="line"><span>  which is held by "pool-1-thread-1"</span></span>
+<span class="line"><span>"pool-1-thread-1":</span></span>
+<span class="line"><span>  waiting to lock monitor 0x00007f3a1c007f80 (object 0x000000071a2b3d10, a com.acme.Account),</span></span>
+<span class="line"><span>  which is held by "pool-1-thread-2"</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span>Java stack information for the threads listed above:</span></span>
+<span class="line"><span>"pool-1-thread-2":</span></span>
+<span class="line"><span>    at com.acme.Bank.transfer(Bank.java:31)</span></span>
+<span class="line"><span>    - waiting to lock &#x3C;0x000000071a2b3c48> (a com.acme.Account)</span></span>
+<span class="line"><span>    - locked &#x3C;0x000000071a2b3d10> (a com.acme.Account)</span></span>
+<span class="line"><span>...</span></span>
+<span class="line"><span>Found 1 deadlock.</span></span></code></pre>
+<p>Two threads, two <code>Account</code> monitors, each holding one and waiting for the other — the bank-transfer cycle. The fix is ordered locking, as above. In PostgreSQL, the equivalent evidence is in the server log: <code>DETAIL: Process 1234 waits for ShareLock on transaction 5678; blocked by process 4321…</code> for each member of the cycle.</p>12:T47d,<p>After a new nightly job shipped, the API began logging dozens of <code>ERROR: deadlock detected</code> per night, and some customer updates failed with 500s.</p>
+<p><strong>What happened:</strong> the batch job updated rows in <code>orders</code> sorted by <code>created_at</code>, in a single large transaction per chunk. The API updated a customer's orders in whatever order the client sent them. Each statement locked rows one by one, so the job and an API request could each lock one order the other needed next. PostgreSQL detected the cycle after <code>deadlock_timeout</code> and aborted one transaction — usually the API's.</p>
+<p><strong>The fix:</strong></p>
+<ol>
+<li>Both code paths now lock rows in primary-key order (<code>SELECT … ORDER BY id FOR UPDATE</code> before updating), removing the circular wait.</li>
+<li>The batch job uses smaller transactions (500 rows), so it holds fewer locks for less time.</li>
+<li>The API retries transactions that fail with SQLSTATE <code>40P01</code> (deadlock) or <code>40001</code> (serialization failure) up to three times with jitter, since databases can always pick a victim.</li>
+</ol>c:[["children",{"s":"__PAGE__","h":160,"d":{"r":["$","$2","c",{"children":[["$","$Lf",null,{"lesson":{"meta":{"id":"deadlocks","title":"Deadlocks","summary":"When threads or transactions wait on each other forever: the four Coffman conditions, lock ordering, and how deadlocks are detected and broken.","minutes":5,"level":"intermediate","trackId":"operating-systems","trackTitle":"Operating Systems","moduleId":"os-concurrency","moduleTitle":"Concurrency and synchronization","order":8,"concepts":[{"id":"coffman-conditions","name":"Coffman conditions"},{"id":"deadlock-lock-ordering","name":"Lock ordering"},{"id":"deadlock-detection","name":"Deadlock detection and recovery"}],"questionCount":4},"concepts":[{"id":"coffman-conditions","name":"Coffman conditions","summary":"Mutual exclusion, hold and wait, no preemption and circular wait must all hold for a deadlock to occur."},{"id":"deadlock-lock-ordering","name":"Lock ordering","summary":"Acquiring locks in one global order makes circular wait — and therefore deadlock — impossible."},{"id":"deadlock-detection","name":"Deadlock detection and recovery","summary":"Finding a cycle in the wait-for graph and breaking it by aborting or timing out one participant."}],"html":{"intro":"<p>A <strong>deadlock</strong> is a set of threads (or processes, or database transactions) each waiting for a resource held by another member of the set. Nobody can proceed, so they wait forever. The textbook case: thread 1 holds lock A and wants B; thread 2 holds B and wants A.</p>\n<p>In 1971 Coffman et al. showed four conditions must <strong>all</strong> hold for deadlock: mutual exclusion, hold-and-wait, no preemption, and circular wait. Break any one and deadlock cannot happen. In practice the easiest to break is <strong>circular wait</strong> — by always acquiring locks in the same global order.</p>","why":"<p>Deadlocks rarely show up in tests; they appear under production concurrency as hung requests, stuck workers or a sudden burst of <code>deadlock detected</code> errors from the database. A process deadlock gives no error at all — the service just stops making progress while health checks may still pass. Being able to recognise the pattern, read a thread dump, and fix the lock order is a core debugging skill.</p>","explanation":"$10","deepDives":[{"title":"Deadlocks without explicit locks","html":"<p>Deadlock needs only resources and waiting, not mutexes:</p>\n<ul>\n<li><strong>Bounded pools:</strong> a task holds a DB connection and submits a subtask to the same pool that also needs a connection. With the pool exhausted by parent tasks, every parent waits for a child that can never get a connection. Same with thread pools: a task blocking on <code>future.get()</code> for work queued on its own saturated pool.</li>\n<li><strong>Channels:</strong> two goroutines each sending on an unbuffered channel the other will only read after its own send completes.</li>\n<li><strong>Distributed:</strong> service A holds a row lock while calling service B, which tries to update the same row. No single database or runtime sees the whole cycle, so nothing detects it; only timeouts save you.</li>\n</ul>\n<p>The rules generalise: don't block on a resource while holding another from the same bounded pool, keep a consistent acquisition order across services, and put timeouts on every cross-process wait.</p>"}],"example":{"title":"Spotting a deadlock in a Java thread dump","html":"$11"},"scenario":{"title":"Nightly batch vs live traffic in PostgreSQL","html":"$12"}},"misconceptions":[{"myth":"Deadlocks only happen with explicit mutexes.","reality":"Any resource that is held while waiting for another can deadlock: database row locks, connection or thread pools, channels, file locks."},{"myth":"A deadlock will always crash the program or raise an error.","reality":"Databases detect and abort, and Go crashes only if every goroutine is blocked. Most in-process deadlocks just hang threads silently."},{"myth":"Using timeouts on every lock solves deadlocks.","reality":"Timeouts turn a permanent hang into failures and retries, which helps recovery, but can cause livelock and do not remove the cyclic dependency. Fix the lock order."}],"questions":[{"id":"deadlocks-q1","type":"mcq","conceptId":"coffman-conditions","prompt":"Acquiring all locks in a single global order prevents deadlock by eliminating which Coffman condition?","options":[{"text":"Mutual exclusion","explanation":"Each lock is still held exclusively; ordering doesn't change that."},{"text":"Hold and wait","explanation":"Threads still hold one lock while waiting for the next. Ordering just guarantees they wait in a consistent direction."},{"text":"No preemption","explanation":"Locks still can't be taken away from their holders."},{"text":"Circular wait","explanation":"Correct. If every thread acquires locks in increasing order, no thread can wait for a lock lower than one it holds, so no cycle can form."}],"answer":3},{"id":"deadlocks-q2","type":"truefalse","conceptId":"deadlock-detection","prompt":"When PostgreSQL detects a deadlock, it aborts one of the transactions involved, and the application should retry it.","answer":true,"explanation":"True. PostgreSQL raises `deadlock detected` (SQLSTATE `40P01`) in one transaction to break the cycle; the others proceed. The aborted work must be retried by the application."},{"id":"deadlocks-q3","type":"scenario","conceptId":"deadlock-detection","prompt":"A service uses a fixed pool of 10 threads. Each task submits a subtask to the same pool and blocks on its result. Under load, the service hangs with all threads waiting. What is going on?","options":[{"text":"A pool-induced deadlock: all 10 threads wait on subtasks that are queued but can never get a thread.","explanation":"Correct. Each thread holds a pool slot while waiting for work that needs a slot — hold and wait plus a cycle through the pool. Use a separate pool or non-blocking composition."},{"text":"A livelock caused by threads retrying too quickly.","explanation":"In livelock, threads stay busy. Here they are all blocked waiting."},{"text":"Starvation caused by an unfair task queue.","explanation":"Starvation means some work makes progress while one task waits. Here nothing progresses."}],"answer":0},{"id":"deadlocks-q4","type":"short","conceptId":"deadlock-lock-ordering","prompt":"Two threads run `transfer(a, b)` and `transfer(b, a)` concurrently, each locking `from` then `to`. Explain the deadlock and a fix.","reference":"Thread 1 locks `a` and waits for `b`; thread 2 locks `b` and waits for `a`, forming a cycle. Fix it by acquiring both locks in a consistent global order, such as lowest account ID first, regardless of transfer direction. Then both threads try to lock the same account first, and one simply waits for the other to finish.","keyPoints":["Each holds one lock and waits for the other","Circular wait","Lock in a global order (e.g. by ID)"]}],"takeaways":["Deadlock requires mutual exclusion, hold-and-wait, no preemption and circular wait; remove any one to prevent it.","A consistent global lock order is the simplest and most reliable prevention.","Databases detect deadlocks and abort a victim; applications must retry on deadlock errors.","In-process deadlocks usually hang silently — use thread dumps (`jstack`) or goroutine dumps to find the cycle.","Pools, channels and cross-service calls can deadlock too; put timeouts on every cross-process wait."],"prev":{"id":"mutexes-and-semaphores","title":"Mutexes and semaphores","summary":"The two basic synchronization primitives: a mutex lets one thread into a critical section, a semaphore lets up to N — and each has a typical misuse.","minutes":5,"level":"intermediate","trackId":"operating-systems","trackTitle":"Operating Systems","moduleId":"os-concurrency","moduleTitle":"Concurrency and synchronization","order":7,"concepts":[{"id":"mutex-mutual-exclusion","name":"Mutex"},{"id":"counting-semaphore","name":"Counting semaphore"},{"id":"mutex-lock-contention","name":"Lock contention"}],"questionCount":4},"next":{"id":"paging-and-virtual-memory","title":"Paging and virtual memory","summary":"How every process gets its own address space: pages, page tables, the TLB, and what really happens on a page fault.","minutes":6,"level":"intermediate","trackId":"operating-systems","trackTitle":"Operating Systems","moduleId":"os-memory-storage","moduleTitle":"Memory and storage","order":9,"concepts":[{"id":"virtual-address-space","name":"Virtual address space"},{"id":"page-table-and-tlb","name":"Page tables and the TLB"},{"id":"page-fault-types","name":"Page faults"}],"questionCount":4}}}],["$L13","$L14"],"$L15"]}],"p":"$@16","v":null,"s":"$9"}}]]
+a:[["children",{"s":{"n":"lessonId","t":"d","k":"deadlocks","s":[]},"h":131168,"d":{"r":["$","$2","c",{"children":[null,["$","$L5",null,{"parallelRouterKey":"children","template":["$","$L6",null,{}]}]]}],"p":"$@b","v":"$8","s":"$9"},"c":"$Qc"}]]
+1:[["children",{"s":"lesson","h":262208,"d":{"r":["$","$2","c",{"children":[null,["$","$L5",null,{"parallelRouterKey":"children","template":["$","$L6",null,{}]}]]}],"p":"$@7","v":"$8","s":"$9"},"c":"$Qa"}]]
+0:{"t":{"t":{"s":"","h":262160,"c":"$Q1"},"h":{"r":["$","$2","h",{"children":[null,["$","$L18",null,{"children":[["$","meta","0",{"charSet":"utf-8"}],["$","meta","1",{"name":"viewport","content":"width=device-width, initial-scale=1, viewport-fit=cover"}],["$","meta","2",{"name":"theme-color","content":"#fafaf9"}]]}],["$","$L1a",null,{"children":[["$","div",null,{"hidden":true,"children":["$","$1b",null,{"name":"Next.Metadata","children":[["$","title","0",{"children":"Deadlocks · Interval"}],["$","meta","1",{"name":"description","content":"When threads or transactions wait on each other forever: the four Coffman conditions, lock ordering, and how deadlocks are detected and broken."}],["$","meta","2",{"name":"application-name","content":"Interval"}],["$","link","3",{"rel":"manifest","href":"/interval/manifest.webmanifest"}],["$","meta","4",{"name":"mobile-web-app-capable","content":"yes"}],["$","meta","5",{"name":"apple-mobile-web-app-title","content":"Interval"}],["$","meta","6",{"name":"apple-mobile-web-app-status-bar-style","content":"default"}],["$","link","7",{"rel":"icon","href":"/interval/icons/icon.svg","type":"image/svg+xml"}],["$","link","8",{"rel":"apple-touch-icon","href":"/interval/icons/apple-touch-icon.png"}],["$","$L1c","9",{}]]}]}],null]}],["$","meta",null,{"name":"next-size-adjust","content":""}]]}],"p":"$@1d","v":null,"s":"$9"}},"u":"$@1e","b":"a2mI1l0v3YWsVSEoQni3t"}
+1f:I[97367,["$3","$4"],"OutletBoundary"]
+13:["$","script","script-0",{"src":"/interval/_next/static/chunks/2l-lq_3vfuv0m.js","async":true}]
+14:["$","script","script-1",{"src":"/interval/_next/static/chunks/0k2j9oqjeowls.js","async":true}]
+15:["$","$L1f",null,{"children":["$","$1b",null,{"name":"Next.MetadataOutlet","children":"$@20"}]}]
+1e:true
+9:300
+20:null
+9:C
+b:"$undefined"
+7:"$undefined"
+1d:"$undefined"
+16:"$undefined"

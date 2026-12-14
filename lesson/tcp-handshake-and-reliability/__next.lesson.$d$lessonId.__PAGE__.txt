@@ -1,0 +1,122 @@
+2:"$Sreact.fragment"
+3:"/interval/_next/static/chunks/0mldxys0qykzt.js"
+4:"/interval/_next/static/chunks/2dwtzskjcm7ts.js"
+5:I[39756,["$3","$4"],"default"]
+6:I[37457,["$3","$4"],"default"]
+d:"/interval/_next/static/chunks/2l-lq_3vfuv0m.js"
+e:"/interval/_next/static/chunks/0k2j9oqjeowls.js"
+f:I[81493,["$3","$4","$d","$e"],"LessonReader"]
+18:"ViewportBoundary"
+19:I[97367,["$3","$4"],"$18"]
+1a:"MetadataBoundary"
+1b:I[97367,["$3","$4"],"$1a"]
+1c:"$Sreact.suspense"
+1d:I[27201,["$3","$4"],"IconMark"]
+8:X
+8:C
+9:X
+10:T10fe,<h3>The three-way handshake</h3>
+<figure class="mermaid-figure" data-mermaid="sequenceDiagram
+  participant C as Client
+  participant S as Server
+  C->>S: SYN, seq=x
+  S->>C: SYN-ACK, seq=y, ack=x+1
+  C->>S: ACK, ack=y+1 (may carry data)
+  Note over C,S: ESTABLISHED — 1 RTT before the client can send
+"><pre class="mermaid-source">sequenceDiagram
+  participant C as Client
+  participant S as Server
+  C->>S: SYN, seq=x
+  S->>C: SYN-ACK, seq=y, ack=x+1
+  C->>S: ACK, ack=y+1 (may carry data)
+  Note over C,S: ESTABLISHED — 1 RTT before the client can send
+</pre></figure>
+<ol>
+<li>The client picks a random <strong>initial sequence number</strong> (ISN) <em>x</em> and sends SYN.</li>
+<li>The server picks its own ISN <em>y</em>, acknowledges <em>x+1</em> and sends SYN-ACK. It also allocates state for the half-open connection.</li>
+<li>The client acknowledges <em>y+1</em>. It can send its first data in the same packet.</li>
+</ol>
+<p>ISNs are randomised so an off-path attacker can't guess them and inject packets. The SYN and SYN-ACK also negotiate options: maximum segment size (MSS), window scaling, selective ACKs (SACK) and timestamps.</p>
+<h3>Turning packets into a reliable stream</h3>
+<ul>
+<li><strong>Sequence numbers count bytes</strong>, not packets. A segment with <code>seq=1001</code> and 500 bytes of data covers bytes 1001–1500.</li>
+<li><strong>Cumulative ACKs.</strong> The receiver sends <code>ack=1501</code> meaning "I have everything before byte 1501". With SACK it can also report later blocks it has received out of order.</li>
+<li><strong>Retransmission.</strong> The sender keeps unacknowledged data and a retransmission timer (RTO) derived from measured round-trip times. If the timer fires, it resends and doubles the timer. Linux uses a minimum RTO of 200 ms; a SYN that gets no answer is retried after 1 s, then 2 s, 4 s…</li>
+<li><strong>Fast retransmit.</strong> Three duplicate ACKs for the same byte signal that one segment was lost but later ones arrived; the sender resends immediately instead of waiting for the timer.</li>
+<li><strong>Flow control.</strong> The receiver advertises a window — how much buffer it has left — so a fast sender can't overwhelm a slow reader.</li>
+<li><strong>Congestion control.</strong> The sender also limits itself with a congestion window that grows while ACKs arrive and shrinks on loss (CUBIC is the Linux default; BBR is common at large providers). A new connection starts small (<em>slow start</em>), which is another reason to reuse warm connections.</li>
+</ul>
+<p>Because the stream is strictly ordered, one lost segment holds back all data behind it until it's retransmitted: <strong>head-of-line blocking</strong>.</p>
+<h3>Closing and TIME_WAIT</h3>
+<p>Each direction is closed separately with FIN and ACK. The side that sends the first FIN (the <em>active closer</em>) ends in <strong>TIME_WAIT</strong> for 2 × MSL (maximum segment lifetime) — <strong>60 seconds on Linux</strong>. During that time the 4-tuple (source IP, source port, destination IP, destination port) can't be reused for a new connection, so that a delayed packet from the old connection can't be mistaken for part of a new one, and the final ACK can be resent if lost.</p>
+<p>TIME_WAIT sockets are cheap, but on a client that opens many short connections to <strong>one</strong> destination they consume local ephemeral ports — on Linux, 32768–60999 by default, about 28,000.</p>
+<h3>TCP vs UDP</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th></th>
+<th>TCP</th>
+<th>UDP</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Connection setup</td>
+<td>Handshake (1 RTT)</td>
+<td>None</td>
+</tr>
+<tr>
+<td>Delivery</td>
+<td>Reliable, ordered byte stream</td>
+<td>Independent datagrams; may be lost, duplicated, reordered</td>
+</tr>
+<tr>
+<td>Congestion / flow control</td>
+<td>Built in</td>
+<td>None — the application's job</td>
+</tr>
+<tr>
+<td>Message boundaries</td>
+<td>No (a stream of bytes)</td>
+<td>Yes (each datagram is a message)</td>
+</tr>
+<tr>
+<td>Typical uses</td>
+<td>HTTP/1.1, HTTP/2, databases, SSH</td>
+<td>DNS, VoIP, games, video; QUIC (HTTP/3) builds reliability on top</td>
+</tr>
+</tbody>
+</table></div>
+<p>Choose UDP when late data is useless (live audio) or when you need control TCP doesn't give you — which is why QUIC reimplements reliability per-stream over UDP.</p>11:T485,<p>After step 2 of the handshake, the server holds state for a half-open connection while it waits for the final ACK. A <strong>SYN flood</strong> sends huge numbers of SYNs from spoofed addresses that never complete the handshake, filling the SYN queue so legitimate clients can't connect.</p>
+<p>Linux defends with <strong>SYN cookies</strong> (<code>net.ipv4.tcp_syncookies = 1</code>, on by default): when the queue is full, the server encodes the connection's essential parameters into its own ISN <em>y</em> and keeps no state. A legitimate client's ACK of <em>y+1</em> lets the server reconstruct and verify the connection. The trade-off is that some TCP options can't be fully preserved in the cookie.</p>
+<p>Relatedly, the <strong>accept queue</strong> (<code>listen()</code> backlog, capped by <code>net.core.somaxconn</code>) holds fully established connections waiting for the application to <code>accept()</code> them. If your server is too slow to accept, the queue overflows and Linux starts dropping handshake packets, which are then retried on timeouts — typically visible as connection times of roughly 1 s, 3 s or 7 s on the client.</p>12:Tbbe,<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">$</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> sudo</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> tcpdump</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -n</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -i</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> eth0</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> 'host 203.0.113.20 and port 443'</span></span></code></pre>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span>10:15:01.000000 IP 10.0.0.5.51514 > 203.0.113.20.443: Flags [S], seq 1829364211, win 64240, options [mss 1460,sackOK,TS val 3165 ecr 0,nop,wscale 7], length 0</span></span>
+<span class="line"><span>10:15:01.021300 IP 203.0.113.20.443 > 10.0.0.5.51514: Flags [S.], seq 401219832, ack 1829364212, win 65160, options [mss 1460,sackOK,TS val 9001 ecr 3165,nop,wscale 7], length 0</span></span>
+<span class="line"><span>10:15:01.021350 IP 10.0.0.5.51514 > 203.0.113.20.443: Flags [.], ack 1, win 502, length 0</span></span>
+<span class="line"><span>10:15:01.021600 IP 10.0.0.5.51514 > 203.0.113.20.443: Flags [P.], seq 1:518, ack 1, win 502, length 517</span></span></code></pre>
+<ul>
+<li><code>[S]</code> is SYN, <code>[S.]</code> is SYN-ACK, <code>[.]</code> is a bare ACK, <code>[P.]</code> is data with PUSH.</li>
+<li>The server's <code>ack 1829364212</code> is the client's ISN + 1.</li>
+<li>After the handshake tcpdump switches to <strong>relative</strong> sequence numbers, so <code>ack 1</code> means "ISN + 1".</li>
+<li>The SYN-ACK arrived 21.3 ms after the SYN: that's one round-trip time, paid before the first byte of the TLS ClientHello (the 517-byte segment) could be sent.</li>
+</ul>
+<p>Check connection states on a host:</p>
+<pre class="shiki shiki-themes github-light github-dark" style="--shiki-light:#24292e;--shiki-dark:#e1e4e8;--shiki-light-bg:#fff;--shiki-dark-bg:#24292e" tabindex="0"><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">$</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> ss</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -tan</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> state</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF"> time-wait</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> |</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> wc</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> -l</span></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">27841</span></span></code></pre>13:T4b8,<p>A worker service called an internal pricing API through a single load balancer address, about 600 requests per second at peak. After a refactor, it began failing at peak with <code>connect: cannot assign requested address</code> (<code>EADDRNOTAVAIL</code>), while the pricing API itself was healthy.</p>
+<p><strong>What happened:</strong> the refactor created a new HTTP client per request and closed its connections as soon as the response was read. Every request opened a fresh TCP connection, and because the worker was the side that closed first, each one sat in TIME_WAIT on the worker for 60 s. All connections had the same destination IP and port, so only the local port varied: 600/s × 60 s = 36,000 ports needed, against roughly 28,000 in the ephemeral range. <code>ss</code> showed ~28k sockets in TIME_WAIT.</p>
+<p><strong>The fix:</strong> reuse one HTTP client with a keep-alive connection pool, so a few dozen long-lived connections carry all requests. That removed both the port exhaustion and a handshake round trip (plus a TLS handshake) from every call. Widening <code>net.ipv4.ip_local_port_range</code> or enabling <code>tcp_tw_reuse</code> would only have postponed the problem.</p>c:[["children",{"s":"__PAGE__","h":160,"d":{"r":["$","$2","c",{"children":[["$","$Lf",null,{"lesson":{"meta":{"id":"tcp-handshake-and-reliability","title":"TCP: handshake and reliability","summary":"How TCP sets up a connection in one round trip, turns lossy packets into a reliable byte stream, and why closed connections linger in TIME_WAIT.","minutes":6,"level":"foundation","trackId":"networking","trackTitle":"Computer Networking","moduleId":"net-foundations","moduleTitle":"Foundations: names, addresses and transport","order":16,"concepts":[{"id":"tcp-three-way-handshake","name":"TCP three-way handshake"},{"id":"tcp-reliable-delivery","name":"Reliable, ordered delivery"},{"id":"tcp-time-wait","name":"TIME_WAIT"},{"id":"tcp-vs-udp","name":"TCP vs UDP"}],"questionCount":4},"concepts":[{"id":"tcp-three-way-handshake","name":"TCP three-way handshake","summary":"SYN, SYN-ACK, ACK: both sides exchange initial sequence numbers before any data flows, costing one round trip."},{"id":"tcp-reliable-delivery","name":"Reliable, ordered delivery","summary":"Sequence numbers, cumulative acknowledgements and retransmission turn lost or reordered packets into an ordered byte stream."},{"id":"tcp-time-wait","name":"TIME_WAIT","summary":"The side that closes first keeps the connection's port pair reserved for a while to absorb delayed packets."},{"id":"tcp-vs-udp","name":"TCP vs UDP","summary":"TCP provides a reliable ordered stream with congestion control; UDP sends independent datagrams with none of that."}],"html":{"intro":"<p><strong>TCP</strong> gives applications a reliable, ordered <strong>byte stream</strong> on top of IP, which only promises best-effort delivery of individual packets — they can be lost, duplicated or reordered.</p>\n<p>A connection starts with the <strong>three-way handshake</strong> (SYN, SYN-ACK, ACK), which costs one round trip before any data flows. After that, every byte has a <strong>sequence number</strong>; the receiver acknowledges what it has received, and the sender <strong>retransmits</strong> anything that isn't acknowledged in time. When the connection closes, the side that closed first holds it in <strong>TIME_WAIT</strong> briefly to catch stray packets.</p>","why":"<p>The handshake's round trip is why connection reuse (keep-alive, pooling) matters so much for latency. Retransmission timeouts explain those mysterious 200 ms or 1 s latency spikes on a lossy link. And TIME_WAIT is behind a classic production failure: running out of local ports when a service opens a new connection per request.</p>\n<p>Knowing what TCP guarantees — and what it doesn't — also tells you when UDP (or QUIC on top of it) is the better fit.</p>","explanation":"$10","deepDives":[{"title":"SYN floods and SYN cookies","html":"$11"}],"example":{"title":"A handshake in tcpdump","html":"$12"},"scenario":{"title":"Cannot assign requested address","html":"$13"}},"misconceptions":[{"myth":"TCP guarantees that data reaches the other application.","reality":"An ACK means the peer's kernel received the bytes, not that the application read or processed them. Application-level acknowledgements are still needed."},{"myth":"TIME_WAIT sockets indicate a bug and should be disabled.","reality":"TIME_WAIT is a correctness feature. Large numbers of them mean too many short-lived connections; the fix is connection reuse."},{"myth":"TCP preserves message boundaries, so one `send()` arrives as one `recv()`.","reality":"TCP is a byte stream. Writes can be split or merged; applications need their own framing (length prefixes, delimiters, HTTP)."},{"myth":"UDP is always faster than TCP.","reality":"UDP skips the handshake and retransmission, but on a reliable network a warm TCP connection has similar latency. UDP's real benefit is control over loss and ordering."}],"questions":[{"id":"tcp-handshake-and-reliability-q1","type":"mcq","conceptId":"tcp-three-way-handshake","prompt":"In the SYN-ACK, the server sends `ack = x + 1` where `x` is the client's initial sequence number. What does that acknowledge?","options":[{"text":"That the client's first data byte was received","explanation":"The SYN carries no data. The acknowledgement covers the SYN itself."},{"text":"The client's SYN, which consumes one sequence number","explanation":"Correct. SYN (and FIN) each occupy one sequence number, so the next expected byte is x + 1."},{"text":"That the server has accepted the connection in the application","explanation":"The kernel completes the handshake; the application calls `accept()` later and may never do so if its queue is full."},{"text":"The number of bytes the server is willing to buffer","explanation":"That's the advertised window, a separate field in the header."}],"answer":1},{"id":"tcp-handshake-and-reliability-q2","type":"truefalse","conceptId":"tcp-time-wait","prompt":"On Linux, the side that sends the first FIN — not necessarily the client — ends up in TIME_WAIT.","answer":true,"explanation":"True. TIME_WAIT belongs to the active closer. If a server closes connections first (e.g. after each HTTP/1.0 response), the server accumulates TIME_WAIT sockets."},{"id":"tcp-handshake-and-reliability-q3","type":"scenario","conceptId":"tcp-vs-udp","prompt":"You're building real-time voice chat. Audio arrives in 20 ms frames, and a frame that arrives more than ~150 ms late is useless. Which transport choice fits best?","options":[{"text":"TCP, because voice data must not be lost.","explanation":"TCP would retransmit lost frames and hold back every later frame until they arrive (head-of-line blocking), causing stalls worse than a dropped frame."},{"text":"UDP with application-level handling: sequence numbers, a jitter buffer and concealment of lost frames.","explanation":"Correct. Late audio is worthless, so it's better to skip a lost frame than wait for it. This is how RTP/WebRTC media works."},{"text":"TCP with a larger receive window.","explanation":"A bigger window improves throughput on high-latency links but does nothing about stalls from retransmitting lost frames."},{"text":"UDP with every frame retransmitted until acknowledged.","explanation":"That rebuilds TCP's behaviour — and its stalls — on top of UDP."}],"answer":1},{"id":"tcp-handshake-and-reliability-q4","type":"short","conceptId":"tcp-reliable-delivery","prompt":"A sender transmits segments 1–5 and segment 2 is lost. Describe what the receiver acknowledges and how the sender recovers without waiting for its timer.","reference":"The receiver keeps acknowledging the first missing byte (the start of segment 2) for each later segment it receives, producing duplicate ACKs; with SACK it also reports that 3–5 arrived. After three duplicate ACKs the sender fast-retransmits segment 2 without waiting for the RTO. When it arrives, the receiver's cumulative ACK jumps past segment 5.","keyPoints":["Cumulative ACK stays at the missing byte","Duplicate ACKs (and SACK blocks) for later segments","Three duplicate ACKs trigger fast retransmit","ACK then advances past all buffered data"]}],"takeaways":["The three-way handshake exchanges initial sequence numbers and costs one round trip before data flows.","TCP numbers bytes, acknowledges cumulatively and retransmits on timeout or three duplicate ACKs.","One lost segment stalls everything behind it on that connection: head-of-line blocking.","The active closer holds TIME_WAIT for 60 s on Linux; many short connections to one destination can exhaust ephemeral ports.","Reuse connections; reach for UDP (or QUIC) when late data is useless or you need control over ordering and loss."],"prev":{"id":"dns-resolution","title":"DNS resolution","summary":"How a hostname becomes an IP address: stub and recursive resolvers, root, TLD and authoritative servers, and the caches and TTLs in between.","minutes":5,"level":"foundation","trackId":"networking","trackTitle":"Computer Networking","moduleId":"net-foundations","moduleTitle":"Foundations: names, addresses and transport","order":15,"concepts":[{"id":"dns-recursive-resolution","name":"Recursive resolution"},{"id":"dns-caching-ttl","name":"DNS caching and TTL"},{"id":"dns-record-types","name":"DNS record types"}],"questionCount":4},"next":{"id":"http-request-lifecycle","title":"The life of an HTTP request","summary":"Everything between typing a URL and getting a response: DNS, TCP, TLS, the request itself, connection reuse, and what HTTP/2 and HTTP/3 change.","minutes":5,"level":"foundation","trackId":"networking","trackTitle":"Computer Networking","moduleId":"net-web-protocols","moduleTitle":"The web stack","order":17,"concepts":[{"id":"http-lifecycle-phases","name":"Request phases"},{"id":"http-keep-alive","name":"Connection reuse (keep-alive)"},{"id":"http-versions","name":"HTTP/1.1, HTTP/2 and HTTP/3"}],"questionCount":4}}}],["$L14","$L15"],"$L16"]}],"p":"$@17","v":null,"s":"$9"}}]]
+a:[["children",{"s":{"n":"lessonId","t":"d","k":"tcp-handshake-and-reliability","s":[]},"h":131168,"d":{"r":["$","$2","c",{"children":[null,["$","$L5",null,{"parallelRouterKey":"children","template":["$","$L6",null,{}]}]]}],"p":"$@b","v":"$8","s":"$9"},"c":"$Qc"}]]
+1:[["children",{"s":"lesson","h":262208,"d":{"r":["$","$2","c",{"children":[null,["$","$L5",null,{"parallelRouterKey":"children","template":["$","$L6",null,{}]}]]}],"p":"$@7","v":"$8","s":"$9"},"c":"$Qa"}]]
+0:{"t":{"t":{"s":"","h":262160,"c":"$Q1"},"h":{"r":["$","$2","h",{"children":[null,["$","$L19",null,{"children":[["$","meta","0",{"charSet":"utf-8"}],["$","meta","1",{"name":"viewport","content":"width=device-width, initial-scale=1, viewport-fit=cover"}],["$","meta","2",{"name":"theme-color","content":"#fafaf9"}]]}],["$","$L1b",null,{"children":[["$","div",null,{"hidden":true,"children":["$","$1c",null,{"name":"Next.Metadata","children":[["$","title","0",{"children":"TCP: handshake and reliability · Interval"}],["$","meta","1",{"name":"description","content":"How TCP sets up a connection in one round trip, turns lossy packets into a reliable byte stream, and why closed connections linger in TIME_WAIT."}],["$","meta","2",{"name":"application-name","content":"Interval"}],["$","link","3",{"rel":"manifest","href":"/interval/manifest.webmanifest"}],["$","meta","4",{"name":"mobile-web-app-capable","content":"yes"}],["$","meta","5",{"name":"apple-mobile-web-app-title","content":"Interval"}],["$","meta","6",{"name":"apple-mobile-web-app-status-bar-style","content":"default"}],["$","link","7",{"rel":"icon","href":"/interval/icons/icon.svg","type":"image/svg+xml"}],["$","link","8",{"rel":"apple-touch-icon","href":"/interval/icons/apple-touch-icon.png"}],["$","$L1d","9",{}]]}]}],null]}],["$","meta",null,{"name":"next-size-adjust","content":""}]]}],"p":"$@1e","v":null,"s":"$9"}},"u":"$@1f","b":"a2mI1l0v3YWsVSEoQni3t"}
+20:I[97367,["$3","$4"],"OutletBoundary"]
+14:["$","script","script-0",{"src":"/interval/_next/static/chunks/2l-lq_3vfuv0m.js","async":true}]
+15:["$","script","script-1",{"src":"/interval/_next/static/chunks/0k2j9oqjeowls.js","async":true}]
+16:["$","$L20",null,{"children":["$","$1c",null,{"name":"Next.MetadataOutlet","children":"$@21"}]}]
+1f:true
+9:300
+21:null
+9:C
+b:"$undefined"
+7:"$undefined"
+1e:"$undefined"
+17:"$undefined"
